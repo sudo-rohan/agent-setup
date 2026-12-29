@@ -133,7 +133,7 @@ out=$(calls)
 has "opens a cmux workspace when inside cmux" "cmux [new-workspace] [--name] [fix] [--cwd] [$repo] [--command] [bash " "$out"
 typed=${out##*"[--command] ["}
 for shell in "bash --norc" "zsh -f"; do # no startup files: they could put the real claude first
-  command -v ${shell%% *} >/dev/null || continue
+  command -v "${shell%% *}" >/dev/null || continue
   $shell -c "${typed%]}" </dev/null
   is "the typed command starts claude correctly in $shell" "claude [--worktree] [fix] [$tricky]" "$(calls)"
 done

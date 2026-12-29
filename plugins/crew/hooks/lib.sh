@@ -1,3 +1,4 @@
+# shellcheck shell=bash
 # Shared by session-start.sh and gate.sh.
 
 # A hash of everything that differs from the last commit, plus the commit itself.

@@ -33,7 +33,7 @@ pick_place() {
     case "$where" in cmux | tmux | bg) ;; *) die "--in takes cmux, tmux or bg" ;; esac
   elif [ -n "${CMUX_WORKSPACE_ID:-}" ] && command -v cmux >/dev/null; then where=cmux
   elif [ -n "${TMUX:-}" ] && command -v tmux >/dev/null; then where=tmux
-  else where=bg; fi
+  else where="bg"; fi
   [ "$where" = bg ] || [ -n "$dry" ] || need "$where"
 }
 
