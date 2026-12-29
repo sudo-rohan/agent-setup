@@ -1,0 +1,12 @@
+{
+  "name": "agent-setup",
+  "description": "One-command Claude Code setup: a model-routed agent crew, shipping skills and quality gates.",
+  "owner": { "name": "sudo-rohan" },
+  "plugins": [
+    {
+      "name": "crew",
+      "source": "./plugins/crew",
+      "description": "Opus drives, Sonnet writes code, Haiku does the legwork. Includes skills and quality gates."
+    }
+  ]
+}

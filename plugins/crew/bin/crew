@@ -1,0 +1,169 @@
+#!/usr/bin/env bash
+# Runs several Claude Code agents at once, each in its own git worktree.
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+crew: run several Claude Code agents at once, each in its own git worktree
+
+  crew run <name> "<task>"   start one agent
+  crew fan <file>            start one agent per line of a file
+                             (each line is "name: task"; # starts a comment)
+  crew ls                    see and manage background agents
+  crew team [claude args]    one session whose agents talk to each other (experimental)
+  crew doctor                check this machine and repo
+
+Options for run and fan:
+  --in cmux|tmux|bg   where agents open. Default: the cmux or tmux you are in,
+                      otherwise in the background (see them with: crew ls)
+  --model <model>     model for the agents (default: your usual one)
+  --plan              start in plan mode, so each agent asks before it edits
+  --max <n>           most agents that fan will start (default 5)
+  --dry-run           print what would start, and start nothing
+EOF
+}
+
+die() { echo "crew: $*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null || die "$1 is not installed"; }
+
+where='' model='' plan='' max=5 dry=''
+
+pick_place() {
+  if [ -n "$where" ]; then
+    case "$where" in cmux | tmux | bg) ;; *) die "--in takes cmux, tmux or bg" ;; esac
+  elif [ -n "${CMUX_WORKSPACE_ID:-}" ] && command -v cmux >/dev/null; then where=cmux
+  elif [ -n "${TMUX:-}" ] && command -v tmux >/dev/null; then where=tmux
+  else where=bg; fi
+  [ "$where" = bg ] || [ -n "$dry" ] || need "$where"
+}
+
+in_repo() {
+  root=$(git rev-parse --show-toplevel 2>/dev/null) || die "run this inside a git repository"
+  git rev-parse -q --verify HEAD >/dev/null || die "this repository has no commits yet, so it can't have worktrees"
+}
+
+# start <name> <task>
+start() {
+  local name task=$2 args script
+  name=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$//')
+  [ -n "$name" ] || die "\"$1\" is not a usable name"
+  [ -n "$task" ] || die "\"$name\" has no task"
+
+  args=()
+  [ -z "$model" ] || args+=(--model "$model")
+  [ -z "$plan" ] || args+=(--permission-mode plan)
+
+  if [ -n "$dry" ]; then
+    printf '%-6s %-20s %s\n' "$where" "$name" "$task"
+    return
+  fi
+
+  if [ "$where" = bg ]; then
+    # Background sessions move into their own worktree before their first edit.
+    (cd "$root" && claude --bg --name "$name" ${args[@]+"${args[@]}"} "$task")
+    return
+  fi
+
+  # cmux and tmux type a command into a shell. A small script avoids having to
+  # quote the task for whichever shell that is.
+  script="$(git rev-parse --absolute-git-dir)/crew/launch-$name.sh"
+  mkdir -p "$(dirname "$script")"
+  {
+    echo '#!/usr/bin/env bash'
+    printf 'cd %q || exit\n' "$root"
+    printf 'exec claude --worktree %q' "$name"
+    printf ' %q' ${args[@]+"${args[@]}"} "$task"
+    echo
+  } >"$script"
+  case "$where" in
+    cmux) cmux new-workspace --name "$name" --cwd "$root" --command "bash $(printf %q "$script")" ;;
+    tmux) tmux new-window -d -n "$name" -c "$root" "bash $(printf %q "$script")" ;;
+  esac
+  echo "started $name in $where"
+}
+
+fan() {
+  local file=$1 line name task names=() tasks=() i
+  [ -r "$file" ] || die "can't read $file"
+  while IFS= read -r line || [ -n "$line" ]; do
+    line=${line%$'\r'}
+    case "$line" in '' | '#'*) continue ;; esac
+    case "$line" in *:*) ;; *) die "each line needs \"name: task\", but found: $line" ;; esac
+    name=${line%%:*}
+    task=${line#*:}
+    names+=("$name")
+    tasks+=("${task#"${task%%[![:space:]]*}"}")
+  done <"$file"
+  [ "${#names[@]}" -gt 0 ] || die "$file has no tasks"
+  [ "${#names[@]}" -le "$max" ] ||
+    die "$file has ${#names[@]} tasks, and the limit is $max. Each one is a full session that uses your quota. Raise it with --max ${#names[@]}"
+  for ((i = 0; i < ${#names[@]}; i++)); do start "${names[$i]}" "${tasks[$i]}"; done
+  [ -n "$dry" ] || [ "$where" != bg ] || echo "See them with: crew ls"
+}
+
+doctor() {
+  local bad=0 check v
+  ok() { echo "  ok       $*"; }
+  miss() { echo "  missing  $*"; bad=1; }
+  opt() { echo "  optional $*"; }
+  echo "Machine"
+  if command -v claude >/dev/null; then
+    v=$(claude --version 2>/dev/null | cut -d' ' -f1)
+    ok "claude $v"
+    # 2.1.354 is the first version where opus and sonnet mean 5.6.
+    [ "$(printf '%s\n' 2.1.354 "$v" | sort -V | head -1)" = 2.1.354 ] ||
+      opt "update to 2.1.354 or later for Opus 5.6 and Sonnet 5.6: claude update"
+  else miss "claude: https://code.claude.com/docs"; fi
+  if command -v jq >/dev/null; then ok "jq"; else miss "jq: the hooks need it"; fi
+  if claude plugin list 2>/dev/null | grep -q 'crew@agent-setup'; then ok "crew plugin"; else miss "crew plugin: run install.sh"; fi
+  if command -v gh >/dev/null; then ok "gh"; else opt "gh: /crew:ship uses it to open pull requests"; fi
+  if command -v cmux >/dev/null || [ -d /Applications/cmux.app ]; then ok "cmux"
+  elif [ "$(uname)" = Darwin ]; then opt "cmux: brew install --cask cmux"; fi
+  if git rev-parse --show-toplevel >/dev/null 2>&1; then
+    echo "This repo"
+    check=$(git config --get crew.check || true)
+    if [ -n "$check" ]; then ok "quality gate: $check"; else opt "quality gate is off: run /crew:onboard in Claude"; fi
+    if git check-ignore -q .claude/worktrees/x; then ok ".claude/worktrees is ignored"; else opt "add .claude/worktrees/ to .gitignore"; fi
+  fi
+  return "$bad"
+}
+
+cmd=${1:-help}
+[ $# -eq 0 ] || shift
+
+case "$cmd" in
+  ls) need claude; exec claude agents "$@" ;;
+  team)
+    need claude
+    if [ -n "${CMUX_WORKSPACE_ID:-}" ] && command -v cmux >/dev/null; then exec cmux claude-teams "$@"; fi
+    CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 exec claude "$@" ;;
+  doctor) doctor; exit ;;
+  help | -h | --help) usage; exit ;;
+  run | fan) ;;
+  *) usage >&2; die "unknown command: $cmd" ;;
+esac
+
+rest=()
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --in | --model | --max)
+      [ $# -ge 2 ] || die "$1 needs a value"
+      case "$1" in --in) where=$2 ;; --model) model=$2 ;; --max) max=$2 ;; esac
+      shift ;;
+    --plan) plan=1 ;;
+    --dry-run) dry=1 ;;
+    --) shift; rest+=("$@"); break ;;
+    -*) die "unknown option: $1" ;;
+    *) rest+=("$1") ;;
+  esac
+  shift
+done
+case "$max" in '' | *[!0-9]*) die "--max needs a number" ;; esac
+
+need claude
+in_repo
+pick_place
+case "$cmd" in
+  run) [ "${#rest[@]}" -eq 2 ] || die 'usage: crew run <name> "<task>"'; start "${rest[0]}" "${rest[1]}" ;;
+  fan) [ "${#rest[@]}" -eq 1 ] || die 'usage: crew fan <file>'; fan "${rest[0]}" ;;
+esac

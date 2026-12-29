@@ -1,0 +1,155 @@
+#!/usr/bin/env bash
+# Tests the hooks and the crew launcher. Needs git and jq. Starts no agents:
+# claude, cmux and tmux are replaced by stubs that record their arguments.
+set -uo pipefail
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+hooks="$root/plugins/crew/hooks"
+crew="$root/plugins/crew/bin/crew"
+tmp=$(cd "$(mktemp -d)" && pwd -P)
+trap 'rm -rf "$tmp"' EXIT
+unset CMUX_WORKSPACE_ID TMUX CREW_GATE
+export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
+fails=0 count=0
+
+is() { # is <name> <expected> <actual>
+  count=$((count + 1))
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else
+    fails=$((fails + 1)); printf 'FAIL %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"
+  fi
+}
+has() { case "$3" in *"$2"*) is "$1" x x ;; *) is "$1" "...$2..." "$3" ;; esac; }
+
+# A path with a space, because macOS has plenty of them.
+repo="$tmp/my repo"
+mkdir -p "$repo/sub" && cd "$repo" && git init -q -b main
+echo one >a.txt && git add . && git commit -qm init
+
+echo "# guard"
+guard() {
+  local d
+  d=$(jq -n --arg c "$1" '{tool_input:{command:$c}}' | bash "$hooks/guard.sh" | jq -r '.hookSpecificOutput.permissionDecision')
+  echo "${d:-pass}"
+}
+while IFS='|' read -r want cmd; do is "$cmd" "$want" "$(guard "$cmd")"; done <<'EOF'
+deny|git commit --no-verify -m x
+deny|git add . && git push --no-verify
+pass|git commit -m "docs: explain --no-verify"
+ask|git push --force origin main
+ask|git push -f
+ask|git -C /x push --force-with-lease
+ask|git push origin +main
+pass|git push -u origin feature
+pass|git push origin fix-force-field
+ask|git reset --hard HEAD~1
+pass|git reset --soft HEAD~1
+ask|git clean -fd
+pass|git clean -n
+ask|git checkout -- .
+ask|git restore .
+pass|git checkout -b new
+pass|git restore .env.example
+ask|rm -rf ~
+ask|rm -rf /
+ask|rm -rf "$HOME"
+ask|rm -r -f .
+ask|cd x && rm -rf *
+ask|rm --recursive /
+pass|rm -rf ./dist
+pass|rm -rf /tmp/build
+pass|rm -rf node_modules
+pass|rm file.txt
+pass|npm test
+EOF
+
+echo "# session start"
+start_session() { jq -n --arg c "$repo" --arg s "$1" '{cwd:$c,session_id:$s,source:"startup"}' | bash "$hooks/session-start.sh"; }
+has "prints the routing rules" "You are the driver" "$(start_session s0)"
+is "leaves no state without a gate" no "$([ -d .git/crew ] && echo yes || echo no)"
+
+echo "# gate"
+gate() { # gate <session> <stop_hook_active> [background_tasks] [cwd]
+  jq -n --arg c "${4:-$repo}" --arg s "$1" --argjson a "$2" --argjson b "${3:-[]}" \
+    '{cwd:$c,session_id:$s,stop_hook_active:$a,background_tasks:$b,permission_mode:"default"}' |
+    bash "$hooks/gate.sh" 2>"$tmp/err"
+}
+echo dirty >b.txt
+gate s1 false; is "does nothing when it is off" 0 $?
+git config crew.check 'echo ran >>"$(git rev-parse --git-dir)/ran"; ! grep -q broken a.txt'
+runs() { cat .git/ran 2>/dev/null | wc -l | tr -d ' '; }
+start_session s1 >/dev/null
+gate s1 false; is "ignores changes from before the session" "0 0" "$? $(runs)"
+echo two >>a.txt
+gate s1 false; is "runs after a change" "0 1" "$? $(runs)"
+gate s1 false; is "does not repeat a pass" "0 1" "$? $(runs)"
+echo new >c.txt
+gate s1 false; is "sees new untracked files" "0 2" "$? $(runs)"
+echo newer >c.txt
+gate s1 false; is "sees edits to untracked files" "0 3" "$? $(runs)"
+git add . && git commit -qm more
+gate s1 false "[]" "$repo/sub"; is "works from a subfolder" "0 4" "$? $(runs)"
+echo broken >>a.txt
+gate s1 false '[{"type":"subagent","status":"running"}]'; is "waits for running subagents" "0 4" "$? $(runs)"
+gate s1 false '[{"type":"shell","status":"running"}]'; is "a dev server does not switch it off" 2 $?
+has "tells Claude what failed" "attempt 1 of 3" "$(cat "$tmp/err")"
+gate s1 true; gate s1 true; is "blocks a third time" 2 $?
+has "then gives up and tells the user" "still fails after 3" "$(gate s1 true)"
+gate s1 false; is "starts again on the next request" 2 $?
+has "counts from one again" "attempt 1 of 3" "$(cat "$tmp/err")"
+CREW_GATE=off gate s1 false; is "CREW_GATE=off skips it" 0 $?
+is "keeps its files out of git status" "" "$(git status --porcelain | grep crew)"
+git worktree add -q "$tmp/wt" -b wt 2>/dev/null
+echo broken >>"$tmp/wt/a.txt"
+gate s2 false "[]" "$tmp/wt"; is "applies in worktrees too" 2 $?
+git worktree remove --force "$tmp/wt"
+git checkout -q a.txt
+
+echo "# format"
+mkdir -p web/node_modules/.bin web/src
+printf '#!/bin/sh\necho formatted >"$2"\n' >web/node_modules/.bin/prettier && chmod +x web/node_modules/.bin/prettier
+format() { jq -n --arg f "$repo/$1" '{tool_input:{file_path:$f}}' | bash "$hooks/format.sh"; }
+echo raw >web/src/x.ts
+format web/src/x.ts; is "leaves files alone when the project has no config" raw "$(cat web/src/x.ts)"
+echo '{}' >web/.prettierrc
+format web/src/x.ts; is "uses the project's prettier" formatted "$(cat web/src/x.ts)"
+format web/src/gone.ts; is "copes with a missing file" 0 $?
+
+echo "# crew"
+stubs="$tmp/stubs"; mkdir -p "$stubs"
+for t in claude cmux tmux; do
+  printf '#!/bin/sh\n{ printf "%s"; for a in "$@"; do printf " [%%s]" "$a"; done; echo; } >>"%s"\n' "$t" "$tmp/calls" >"$stubs/$t"
+  chmod +x "$stubs/$t"
+done
+export PATH="$stubs:$PATH"
+calls() { cat "$tmp/calls" 2>/dev/null; rm -f "$tmp/calls"; }
+tricky='Fix "it"; echo $HOME `id` it'\''s & done'
+
+"$crew" run 'My Fix!' "$tricky" >/dev/null
+is "background by default, task passed whole" "claude [--bg] [--name] [my-fix] [$tricky]" "$(calls)"
+"$crew" run x "do it" --model sonnet --plan >/dev/null
+is "passes the options on" "claude [--bg] [--name] [x] [--model] [sonnet] [--permission-mode] [plan] [do it]" "$(calls)"
+
+CMUX_WORKSPACE_ID=1 "$crew" run fix "$tricky" >/dev/null
+out=$(calls)
+has "opens a cmux workspace when inside cmux" "cmux [new-workspace] [--name] [fix] [--cwd] [$repo] [--command] [bash " "$out"
+typed=${out##*"[--command] ["}
+for shell in "bash --norc" "zsh -f"; do # no startup files: they could put the real claude first
+  command -v ${shell%% *} >/dev/null || continue
+  $shell -c "${typed%]}" </dev/null
+  is "the typed command starts claude correctly in $shell" "claude [--worktree] [fix] [$tricky]" "$(calls)"
+done
+TMUX=1 "$crew" run fix "do it" >/dev/null
+has "opens a tmux window when inside tmux" "tmux [new-window] [-d] [-n] [fix] [-c] [$repo] [bash " "$(calls)"
+
+printf '# plan\n\none: first: thing\r\ntwo:second' >"$tmp/tasks"
+"$crew" fan "$tmp/tasks" >/dev/null
+is "fan starts one agent per line" "claude [--bg] [--name] [one] [first: thing]
+claude [--bg] [--name] [two] [second]" "$(calls)"
+"$crew" fan "$tmp/tasks" --dry-run >/dev/null; is "a dry run starts nothing" "" "$(calls)"
+"$crew" fan "$tmp/tasks" --max 1 >/dev/null 2>&1; is "fan stops at the limit" "1 " "$? $(calls)"
+echo 'no separator' >"$tmp/bad"
+"$crew" fan "$tmp/bad" >/dev/null 2>&1; is "fan rejects a bad file" "1 " "$? $(calls)"
+(cd "$tmp" && "$crew" run x y >/dev/null 2>&1); is "refuses to run outside a repo" 1 $?
+CMUX_WORKSPACE_ID=1 "$crew" team --continue; is "team uses cmux's version inside cmux" "cmux [claude-teams] [--continue]" "$(calls)"
+
+echo
+if [ "$fails" -eq 0 ]; then echo "$count passed"; else echo "$fails of $count failed"; exit 1; fi

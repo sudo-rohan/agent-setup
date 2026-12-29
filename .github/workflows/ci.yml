@@ -1,0 +1,23 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: Lint the shell scripts
+        if: runner.os == 'Linux'
+        run: shellcheck -x -P plugins/crew/hooks install.sh tests/run.sh plugins/crew/bin/crew plugins/crew/hooks/*.sh
+      - name: Check the JSON files
+        run: jq -e . .claude-plugin/marketplace.json plugins/crew/.claude-plugin/plugin.json plugins/crew/hooks/hooks.json >/dev/null
+      - name: Test
+        run: bash tests/run.sh

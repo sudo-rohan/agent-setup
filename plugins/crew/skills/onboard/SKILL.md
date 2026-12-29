@@ -1,0 +1,30 @@
+---
+name: onboard
+description: Prepare a repository for agents. Finds and proves the test, lint and build commands, writes a short CLAUDE.md, and turns on the quality gate. Run once per repo.
+disable-model-invocation: true
+---
+
+# Onboard this repository
+
+Agents do poor work in a repo when they don't know how to check themselves. Fix that first.
+
+1. **Find the commands.** Look at the package manifest, Makefile, CI config and README for install, run, test, lint, type check and build. Run each one. Only write down commands that you saw work, and tell the user about any that are broken.
+
+2. **Write `CLAUDE.md`**, or improve the one that exists without dropping what the user wrote. Keep it under 60 lines. Include only what an agent could not learn by reading the code:
+   - the proven commands, including how to run a single test
+   - conventions that differ from the norm, and any trap that costs people time
+   - what must never be touched
+
+   For every line, ask "would an agent get this wrong without it?" If not, cut it.
+
+3. **Turn on the quality gate.** Pick a check that finishes in about a minute, usually type check, lint and unit tests. Show it to the user and explain that it will run by itself each time Claude finishes a turn that changed files. Once they agree, set it:
+
+   ```bash
+   git config crew.check "npm run typecheck && npm test"
+   ```
+
+   This is stored in `.git/config`, so it stays on this machine and applies to every worktree. `git config --unset crew.check` turns it off.
+
+4. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
+
+Finish by telling the user which commands work, what the gate runs, and anything that is broken.
