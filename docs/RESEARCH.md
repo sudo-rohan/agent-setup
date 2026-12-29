@@ -83,9 +83,82 @@ From Claude Code's [best practices](https://code.claude.com/docs/en/best-practic
 | Keep `CLAUDE.md` short, under 200 lines | `/crew:onboard` aims for 60 |
 | Start fresh between unrelated tasks | the spec → `/clear` → build flow |
 
-### Choosing the skills
+## Which skills belong here
 
-The two most popular engineering skill sets, [superpowers](https://github.com/obra/superpowers) and [mattpocock/skills](https://github.com/mattpocock/skills), cover nearly the same ground: spec, plan, test first, debug, review, ship. That overlap set the list here. Neither publishes measurements, and neither does this repo. The skills here are written from scratch and kept short, because everything loaded into context costs tokens and attention. The whole plugin adds roughly 560 tokens of skill and agent descriptions to a session, plus a page of routing rules.
+### The starting set
+
+The two most popular engineering skill sets, [superpowers](https://github.com/obra/superpowers) and [mattpocock/skills](https://github.com/mattpocock/skills), cover nearly the same ground: spec, plan, test first, debug, review, ship. That overlap set the list here. Neither publishes measurements. The skills here are written from scratch and kept short, because everything loaded into context costs tokens and attention. The whole plugin adds roughly 560 tokens of skill and agent descriptions to a session, plus a page of routing rules.
+
+### Why the list stays short
+
+| Study | Finding |
+| --- | --- |
+| [SWE-Skills-Bench](https://arxiv.org/abs/2603.15401): 98 software skills, 3,920 paired runs | 92 made no significant difference, 4 helped, 2 hurt. The helpful ones gave a concrete step that the agent would otherwise skip. The harmful ones were broad guides or templates that overrode the task |
+| [SkillsBench](https://arxiv.org/abs/2602.12670): 84 tasks | One skill added 17.8 points, two or three added 18.6, and four or more added only 5.9 |
+| [Skills under realistic conditions](https://arxiv.org/abs/2604.04323) | Claude Opus 4.6 solved 51% with the right skills offered, 44% once unrelated ones were mixed in, and 35% with none |
+
+These used older models, and SkillsBench wrote its skills to fit its tasks. They still point the same way: add a skill only when it makes Claude do something useful that it would not do by itself.
+
+### What was considered
+
+| Candidate | Verdict | Why |
+| --- | --- | --- |
+| [Graphify](https://github.com/Graphify-Labs/graphify) | **Built in** as `crew graph` | Clear win on whole-codebase questions, none on simple lookups. Measured below |
+| [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model) (published by Google, not an official product) | **Core idea built in**, full plugin optional | The author of a spec can't see what it leaves out, so a fresh agent reads it with no background. The full version runs about nine reviewers per review and has no published measurements |
+| [Ponytail](https://github.com/DietrichGebert/ponytail) | Optional | Good rules against over-building, and its own benchmark reports 53% less code. Adding similar rules to `crew:implementer` changed nothing in the test below, so they were taken out again |
+| [Impeccable](https://github.com/pbakaus/impeccable) | Optional, for user interfaces | The only design skill found with a detector that checks each edit. Not for projects without a UI |
+| "Unslop" | Not included | At least a dozen projects share the name. [heydamir/unslop](https://github.com/heydamir/unslop) is for UI and overlaps with Impeccable. [theclaymethod/unslop](https://github.com/theclaymethod/unslop) and [mshumer/unslop](https://github.com/mshumer/unslop) are mostly for prose, and the first says its latest benchmark did not meet its own bar. For code, a linter does this job better |
+| [@cloudflare/oxlint-config](https://github.com/cloudflare/oxlint-config) | Suggested by `/crew:onboard` for TypeScript | A linter rule is enforced every time, and a written rule is not |
+| [Agent-Reach](https://github.com/Panniantong/Agent-Reach) | Not included | Lets agents read Reddit, X, YouTube and similar sites. Coding rarely needs that, and Claude Code already has web search and `gh`. It can copy site logins from Chrome, warns that sites may restrict accounts used this way, and has the agent follow install steps from a web page that can change. If you need it, use a spare account |
+| [Superpowers](https://github.com/obra/superpowers), [mattpocock/skills](https://github.com/mattpocock/skills) | Not included | Good, but they cover the same ground as the skills here |
+| Framework skills, such as [shadcn's](https://github.com/shadcn-ui/ui) | Add per project | Useful only where that framework is used |
+
+## The code graph
+
+Measured with graphify 0.9.130 on one private TypeScript repo of about 1,800 code files. The answer key came from a separate import scanner written for the test, and from plain text search.
+
+**Simple lookups** (Haiku, 4 questions, 3 runs per setup): who calls a function, and who imports a file.
+
+| Setup | Correct | Tokens per question |
+| --- | --- | --- |
+| Search only | 12 of 12 | 13,600 |
+| Graph and search | 12 of 12 | 18,500 to 20,200 |
+
+**Circular imports across the repo** (Haiku, 3 runs per setup):
+
+| Setup | Full answer | Time | Tokens |
+| --- | --- | --- | --- |
+| Search only | 0 of 3, one ran out of time | 53 s | 285,000 |
+| Search and shell | 1 of 3 | 71 s | 363,000 |
+| Graph | 3 of 3 | 8 s | 32,000 |
+
+The agents without the graph were not allowed to write their own scripts, which would have helped them.
+
+**What depends on this file, three levels out** (Opus, 3 runs per setup, scripts allowed):
+
+| Setup | Correct | Time | Cost |
+| --- | --- | --- | --- |
+| No plugin | 3 of 3 | 49 s | $0.25 |
+| Raw graphify output | 3 of 3 | 49 s | $0.27 |
+| `crew graph affected` | 3 of 3 | 17 s | $0.11 |
+
+The middle row is the lesson. Opus asked the graph, did not trust the answer because it did not show distances, and checked it all again with a script. Grouping the files by distance removed the doubt. Checked on 24 random files, the answers never missed a file. 21 matched exactly, and 3 listed one or two extra out of more than 200.
+
+**Limits found**
+
+- Function calls made in tests were missing: graphify reported no tests for a function that has one. So `crew graph` does not offer that question, and warns about the others that depend on calls.
+- Graphify's own git hook skips worktrees, where parallel agents work. `crew graph` refreshes before each answer instead, and keeps one map per worktree.
+
+**What others found.** An [independent test](https://dev.to/harrisonsec/i-tested-codegraph-on-hono-the-tool-call-savings-reproduce-the-cost-savings-dont-389p) of a similar tool also saw broad questions get 29% cheaper and narrow ones 22% to 43% dearer. A [study of 31 languages](https://arxiv.org/abs/2603.27277) measured 10 times fewer tokens and somewhat lower answer quality, 83% against 92%. Graphify's own "71.5x" compares it with reading every file in the project, which no coding agent does.
+
+## Changes tested before they were kept
+
+| Change | Test | Result |
+| --- | --- | --- |
+| A fresh agent reads the spec cold | A spec with four planted problems, 2 runs | All four found both times, plus real ones that were not planted. About 30 seconds and $0.10 |
+| Extra rules against over-building in `crew:implementer` | Two small tasks with hidden tests, 3 runs each, old rules against new | No difference in tests passed or amount of code. **Removed** |
+
+These are small tests on small samples. They are enough to drop something that does nothing, and not enough to promise a number.
 
 ## Running agents at once
 
@@ -104,4 +177,5 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 
 - The benchmarks above predate Opus 5.6 and Sonnet 5.6. The prices are the same, but the scores may differ.
 - `crew` was tested with stand-ins for cmux and tmux, not the real programs. The cmux options were checked against its source code.
+- The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.
 - Nobody has measured whether these skills improve results on your projects. `claude plugin eval` can run that comparison, with and without the plugin.

@@ -66,6 +66,53 @@ start_session() { jq -n --arg c "$repo" --arg s "$1" '{cwd:$c,session_id:$s,sour
 has "prints the routing rules" "You are the driver" "$(start_session s0)"
 is "leaves no state without a gate" no "$([ -d .git/crew ] && echo yes || echo no)"
 
+graph_help='crew graph affected'
+stub_graphify() { mkdir -p "$tmp/gbin"; cat >"$tmp/gbin/graphify"; chmod +x "$tmp/gbin/graphify"; }
+stub_graphify <<'EOF'
+#!/bin/sh
+echo "graphify $* out=$GRAPHIFY_OUT" >>"$GLOG"
+[ "$1" != update ] || sleep 0.2
+EOF
+export GLOG="$tmp/glog"
+small=$(PATH="$tmp/gbin:$PATH" start_session s0)
+is "says nothing about the graph in a small repo" no "$(grep -q "$graph_help" <<<"$small" && echo yes || echo no)"
+mkdir many && (cd many && for i in $(seq 300); do echo "$i" >"f$i"; done) && git add many && git commit -qm many
+has "explains the graph in a big repo" "$graph_help" "$(PATH="$tmp/gbin:$PATH" start_session s0)"
+is "but only when graphify is installed" no "$(PATH=/usr/bin:/bin start_session s0 | grep -q "$graph_help" && echo yes || echo no)"
+
+echo "# graph"
+g() { PATH="$tmp/gbin:$PATH" "$crew" graph "$@" 2>&1; }
+glog() { cat "$GLOG" 2>/dev/null; rm -f "$GLOG"; }
+ln -s "$crew" "$tmp/crew-link"
+gdir="$repo/.git/crew/graph"
+PATH="$tmp/gbin:$PATH" "$tmp/crew-link" graph hubs --top 3 >/dev/null 2>&1; code=$?
+is "builds, then asks, through a symlink" "0 graphify update . --no-cluster out=$gdir
+graphify god-nodes --top 3 out=$gdir" "$code $(glog)"
+(cd sub && g cycles >/dev/null); is "does not rebuild when nothing changed" "graphify cycles out=$gdir" "$(glog)"
+echo change >>a.txt
+for _ in 1 2 3; do g cycles >/dev/null & done; wait
+is "three agents at once cause one rebuild" "1 3" "$(grep -c update "$GLOG") $(grep -c cycles "$GLOG")"; glog >/dev/null
+is "leaves no lock behind" no "$([ -e "$gdir.lock" ] && echo yes || echo no)"
+has "warns that callers can be incomplete" "Search before relying" "$(g callers x)"; glog >/dev/null
+g install >/dev/null; is "passes on questions only" "1 " "$? $(glog)"
+is "keeps the graph out of git status" "" "$(git status --porcelain | grep -v a.txt)"
+stub_graphify <<'EOF'
+#!/bin/sh
+[ "$1" = affected ] || exit 0
+echo "Affected nodes for a.txt"
+echo "- x.ts [imports_from] src/x.ts:L1"
+echo "- a.txt [imports] a.txt:L9"
+[ "$4" -lt 2 ] || { echo "- y() [imports] src/y.ts:L4,L7"; echo "- x.ts [imports] src/x.ts:L3"; }
+EOF
+is "groups affected files by distance and stops when there are no more" "1 import away: 1 files
+  src/x.ts
+2 imports away: 1 files
+  src/y.ts
+Total: 2 files" "$(g affected a.txt --depth 5 | sed 's/ import a.txt.*//')"
+printf '#!/bin/sh\nexit 1\n' | stub_graphify; echo again >>a.txt
+g cycles >/dev/null; is "a failed build is an error, not an empty answer" 1 $?
+git checkout -q a.txt; rm -rf .git/crew
+
 echo "# gate"
 gate() { # gate <session> <stop_hook_active> [background_tasks] [cwd]
   jq -n --arg c "${4:-$repo}" --arg s "$1" --argjson a "$2" --argjson b "${3:-[]}" \

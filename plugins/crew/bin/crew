@@ -10,6 +10,7 @@ crew: run several Claude Code agents at once, each in its own git worktree
   crew fan <file>            start one agent per line of a file
                              (each line is "name: task"; # starts a comment)
   crew ls                    see and manage background agents
+  crew graph <question>      ask about the shape of the whole codebase (needs graphify)
   crew team [claude args]    one session whose agents talk to each other (experimental)
   crew doctor                check this machine and repo
 
@@ -101,6 +102,87 @@ fan() {
   [ -n "$dry" ] || [ "$where" != bg ] || echo "See them with: crew ls"
 }
 
+graph_usage() {
+  cat <<'EOF'
+crew graph: questions about the whole codebase that text search is bad at
+
+  crew graph cycles                     circular imports
+  crew graph hubs                       the most connected code: where to start reading
+  crew graph chain <from> <to>          how one function reaches another
+  crew graph affected <file> --depth 3  everything that depends on a file, at a distance
+
+Also passed to graphify: def, callers, callees, importers, outline, path, explain, query.
+For those, plain search is usually as accurate and cheaper.
+
+The graph is built from your code on this machine, without a model. It is kept
+inside .git and refreshed when files change. It misses calls made in tests and in
+top-level code, so it can't prove that something is unused or untested.
+EOF
+}
+
+# affected <file> [--depth <n>]: the files that import it, grouped by distance.
+affected() {
+  local file=$1 depth=2 d all='' now new total=0
+  shift
+  case "${1:-}" in --depth) depth=${2:-2} ;; --depth=*) depth=${1#*=} ;; esac
+  case "$depth" in '' | *[!0-9]*) die "--depth needs a number" ;; esac
+  for ((d = 1; d <= depth; d++)); do
+    now=$(graphify affected "$file" --depth "$d" --relation imports --relation imports_from \
+      --relation re_exports --relation dynamic_import |
+      sed -nE 's/^- .*\] (.+):L[0-9,L]+$/\1/p' | grep -vxF "$file" | sort -u || true)
+    new=$(comm -13 <(printf '%s\n' "$all") <(printf '%s\n' "$now") | sed '/^$/d')
+    [ -n "$new" ] || break
+    all=$now
+    echo "$d import$([ "$d" = 1 ] || echo s) away: $(wc -l <<<"$new" | tr -d ' ') files"
+    sed 's/^/  /' <<<"$new"
+    total=$(wc -l <<<"$all" | tr -d ' ')
+  done
+  echo "Total: $total files import $file, directly or through others, within $depth steps. Type-only imports and tests are included."
+}
+
+graph() {
+  local q=${1:-help} self dir now i
+  case "$q" in
+    help | -h | --help) graph_usage; return ;;
+    hubs) shift; set -- god-nodes "$@" ;;
+    cycles | chain | affected | def | callers | callees | importers | outline | path | explain | query) ;;
+    *) graph_usage >&2; die "unknown question: $q" ;;
+  esac
+  command -v graphify >/dev/null || die "graphify is not installed. Run: install.sh --graphify"
+  in_repo
+
+  self=${BASH_SOURCE[0]}
+  while [ -L "$self" ]; do
+    i=$(readlink "$self")
+    case "$i" in /*) self=$i ;; *) self=$(dirname "$self")/$i ;; esac
+  done
+  # shellcheck source=../hooks/lib.sh
+  . "$(dirname "$self")/../hooks/lib.sh"
+
+  cd "$root"
+  dir="$(state_dir)/graph"
+  lock="$dir.lock" # not local: the exit trap needs it
+  mkdir -p "$dir"
+  export GRAPHIFY_OUT="$dir"
+  now=$(fingerprint)
+  if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
+    # Several agents may ask at once. One refreshes, and the others wait for it.
+    find "$lock" -maxdepth 0 -mmin +5 -exec rmdir {} \; 2>/dev/null || true
+    for ((i = 0; i < 120; i++)); do mkdir "$lock" 2>/dev/null && break; sleep 0.5; done
+    trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+    if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
+      graphify update . --no-cluster >"$dir/build.log" 2>&1 || { tail -5 "$dir/build.log" >&2; die "graphify could not read this repo"; }
+      printf '%s\n' "$now" >"$dir/.fingerprint"
+    fi
+    rmdir "$lock" 2>/dev/null || true
+    trap - EXIT
+  fi
+
+  if [ "$q" = affected ] && [ -f "${2:-}" ]; then shift; affected "$@"; return; fi
+  graphify "$@"
+  case "$q" in callers | chain) echo "(The graph misses calls made in tests and top-level code. Search before relying on this being complete.)" ;; esac
+}
+
 doctor() {
   local bad=0 check v
   ok() { echo "  ok       $*"; }
@@ -119,6 +201,7 @@ doctor() {
   if command -v gh >/dev/null; then ok "gh"; else opt "gh: /crew:ship uses it to open pull requests"; fi
   if command -v cmux >/dev/null || [ -d /Applications/cmux.app ]; then ok "cmux"
   elif [ "$(uname)" = Darwin ]; then opt "cmux: brew install --cask cmux"; fi
+  if command -v graphify >/dev/null; then ok "graphify"; else opt "graphify: install.sh --graphify, for crew graph"; fi
   if git rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "This repo"
     check=$(git config --get crew.check || true)
@@ -138,6 +221,7 @@ case "$cmd" in
     if [ -n "${CMUX_WORKSPACE_ID:-}" ] && command -v cmux >/dev/null; then exec cmux claude-teams "$@"; fi
     CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 exec claude "$@" ;;
   doctor) doctor; exit ;;
+  graph) graph "$@"; exit ;;
   help | -h | --help) usage; exit ;;
   run | fan) ;;
   *) usage >&2; die "unknown command: $cmd" ;;

@@ -5,10 +5,10 @@ One command turns Claude Code into a small engineering team: Opus thinks and dri
 ## Set it up
 
 ```bash
-gh repo clone sudo-rohan/agent-setup ~/.agent-setup && ~/.agent-setup/install.sh --cmux
+gh repo clone sudo-rohan/agent-setup ~/.agent-setup && ~/.agent-setup/install.sh --cmux --graphify
 ```
 
-Leave out `--cmux` if you don't want the [cmux](https://cmux.com) terminal. If Claude Code is missing, the installer offers to install it. You need `git`, `jq` and [`gh`](https://cli.github.com).
+Both options can be left out. `--cmux` adds the [cmux](https://cmux.com) terminal for running several agents, and `--graphify` adds [a map of large codebases](#the-code-graph). If Claude Code is missing, the installer offers to install it. You need `git`, `jq` and [`gh`](https://cli.github.com).
 
 Then, in each project:
 
@@ -70,7 +70,7 @@ Sources and the full reasoning are in [docs/RESEARCH.md](docs/RESEARCH.md).
 | Skill | What it does | Who starts it |
 | --- | --- | --- |
 | `/crew:onboard` | Finds the commands that work, writes a short `CLAUDE.md`, turns on the gate | you |
-| `/crew:spec` | Turns a rough idea into a one-page spec with checks | you or Claude |
+| `/crew:spec` | Turns a rough idea into a one-page spec, then has a fresh agent read it cold to find the gaps | you or Claude |
 | `/crew:build` | Scout, plan, write, test, review | you or Claude |
 | `/crew:tdd` | Writes the failing test first | you or Claude |
 | `/crew:debug` | Finds the cause before changing code | you or Claude |
@@ -108,6 +108,37 @@ Good to know:
 - Every agent is a full session on your quota. `fan` stops at 5 unless you raise `--max`. Three to five is about what one person can review.
 - If your app needs ignored files such as `.env`, list them in `.worktreeinclude`. Each worktree gets a copy.
 
+## The code graph
+
+Text search finds a name. It is bad at questions about the shape of the whole codebase, such as "what breaks if I change this file?" [Graphify](https://github.com/Graphify-Labs/graphify) reads your code once and records what imports and calls what. `crew graph` asks that map:
+
+```bash
+crew graph affected src/auth/session.ts --depth 3   # every file that imports it, grouped by distance
+crew graph cycles                                   # circular imports
+crew graph hubs                                     # the most connected code: where to start reading
+crew graph chain loginHandler createSession         # how one function reaches another
+```
+
+You don't have to run these. When graphify is installed and the repo has 300 files or more, each session is told about `crew graph`, and the driver, architect and reviewer use it when a question fits.
+
+**How it works**
+
+1. The first question builds the map, which took about 5 seconds for 1,800 code files. It uses a parser and no AI model, so it costs no tokens and your code stays on your machine.
+2. After that, files that changed are read again before each answer, which takes about 2 seconds. If nothing changed, it answers straight away.
+3. The map lives inside `.git`, so there is nothing to commit or ignore, and every worktree gets its own.
+
+**Does it help?** Only for some questions, so that is how it is wired. Measured on one TypeScript repo with 1,800 code files:
+
+| Question | Without the graph | With it |
+| --- | --- | --- |
+| What depends on this file, three levels out? (Opus, 3 runs each) | 49 s, $0.25 | **17 s, $0.11**, same correct answer |
+| Which files import each other in a circle? (Haiku) | 53 to 71 s, 1 full answer in 6 | **8 s, 3 out of 3 correct** |
+| Who calls this function? (Haiku) | **correct** | also correct, but about 40% more tokens |
+
+That is why the scout still uses plain search. The graph also misses function calls made in tests, so agents are told never to conclude from it that something is unused or untested.
+
+**What about `/graphify`?** That is graphify's own skill. It also reads documents, PDFs and images, using a model, and draws the result as a web page. It is good for exploring a mix of code and papers. For everyday coding it is heavy, because its instructions alone are about 13,000 tokens. Run `graphify install` if you want it. The two don't affect each other.
+
 ## Checks that run by themselves
 
 | When | What happens |
@@ -129,12 +160,14 @@ The guard on risky commands catches mistakes. It is not a security boundary.
 
 ## Worth adding
 
-These are separate, so nothing here installs them. Each one runs inside Claude Code:
+These are separate projects, so nothing here installs them. Add one when you have the problem it solves, because [more skills is not better](docs/RESEARCH.md#which-skills-belong-here).
 
-| Add | Why |
-| --- | --- |
-| `/plugin install typescript-lsp@claude-plugins-official` (also `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, `swift-lsp` and more) | Claude sees type errors right after an edit and jumps to definitions instead of searching. Needs that language's server installed |
-| `/plugin install superpowers@claude-plugins-official` | A stricter, fuller workflow. It overlaps with these skills, so choose one |
+| Add | When | Know first |
+| --- | --- | --- |
+| `/plugin install typescript-lsp@claude-plugins-official` (also `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, `swift-lsp` and more) | You want Claude to see type errors right after an edit | Needs that language's server installed |
+| [Ponytail](https://github.com/DietrichGebert/ponytail): `/plugin marketplace add DietrichGebert/ponytail`, then `/plugin install ponytail@ponytail` | Claude builds more than you asked for | Its own tests show about half the code for the same tasks |
+| [Impeccable](https://github.com/pbakaus/impeccable): `/plugin marketplace add pbakaus/impeccable`, then install it from `/plugin` | You build user interfaces and they look generic | Adds its own hook and goes online for updates and design ideas |
+| [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model): `/plugin marketplace add google/elephant-goldfish-model`, then `/plugin install egm@egm` | A design is big enough to deserve several rounds of review | One review runs about nine agents. `/crew:spec` has the core idea built in |
 
 ## Change it
 

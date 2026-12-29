@@ -25,6 +25,10 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
 
    This is stored in `.git/config`, so it stays on this machine and applies to every worktree. `git config --unset crew.check` turns it off.
 
-4. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
+4. **Let tools enforce the style.** A rule that a linter checks beats one written in prose. If the repo has no linter or type check, offer to add the usual one for its language and include it in the gate. For TypeScript, `@cloudflare/oxlint-config` is a good strict default. Fix existing violations only if the user asks.
+
+5. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
+
+6. **Check the code graph.** If the repo has more than about 300 files, run `crew graph hubs`. If graphify is missing, tell the user that `~/.agent-setup/install.sh --graphify` adds it, and what it is for: how far a change reaches, and circular imports.
 
 Finish by telling the user which commands work, what the gate runs, and anything that is broken.

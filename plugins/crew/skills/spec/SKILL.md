@@ -22,5 +22,6 @@ Building the wrong thing is the slowest way to ship. Settle what "done" means fi
    ```
 
 4. If the approach has a real trade-off, get it from `crew:architect` instead of guessing.
+5. **Have it read cold.** Send `crew:reviewer` the path to the spec and nothing else: no summary, no history, no hint about what worries you. You know too much to notice what the page leaves out, and a reader who has only the page will trip over it. Fix what you can answer, and take the rest to the user. If the fixes were big, do it once more. Skip this step for a small change.
 
 Show the user the spec and wait for a yes. Suggest `/clear` followed by `/crew:build SPEC.md`, because a fresh context builds better than one full of discussion.
