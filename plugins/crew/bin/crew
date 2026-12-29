@@ -134,7 +134,7 @@ affected() {
     [ -n "$new" ] || break
     all=$now
     echo "$d import$([ "$d" = 1 ] || echo s) away: $(wc -l <<<"$new" | tr -d ' ') files"
-    sed 's/^/  /' <<<"$new"
+    awk '{ print "  " $0 }' <<<"$new"
     total=$(wc -l <<<"$all" | tr -d ' ')
   done
   echo "Total: $total files import $file, directly or through others, within $depth steps. Type-only imports and tests are included."
