@@ -7,10 +7,10 @@
 #
 # The command lives in .git/config, which a clone never carries, so opening
 # someone else's repo cannot make this run anything.
+input=$(cat) # read first: leaving early would break the sender's pipe
 [ "${CREW_GATE:-}" = off ] && exit 0
 command -v jq >/dev/null || exit 0
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-input=$(cat)
 get() { jq -r "$1" <<<"$input"; }
 
 [ "$(get '.permission_mode // ""')" = plan ] && exit 0

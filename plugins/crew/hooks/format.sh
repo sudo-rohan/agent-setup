@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Formats the file Claude just edited, only with a formatter the project already
 # uses. Never blocks: a formatting problem is not worth interrupting work for.
-command -v jq >/dev/null || exit 0
+command -v jq >/dev/null || { cat >/dev/null; exit 0; }
 file=$(jq -r '.tool_input.file_path // ""')
 [ -f "$file" ] || exit 0
 dir=$(cd "$(dirname "$file")" && pwd) || exit 0

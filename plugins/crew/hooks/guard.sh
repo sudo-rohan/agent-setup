@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Asks before Bash commands that destroy work, and refuses to skip git hooks.
 # This catches honest mistakes. It is pattern matching, not a security boundary.
-command -v jq >/dev/null || exit 0
+command -v jq >/dev/null || { cat >/dev/null; exit 0; }
 cmd=$(jq -r '.tool_input.command // ""')
 
 decide() {
