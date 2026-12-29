@@ -3,7 +3,7 @@
 
 This repo is large enough for `crew graph`, which answers from a map of the code. Run it yourself with Bash, because the answers are short:
 
-- `crew graph affected <file> --depth 3`: every file that imports it, directly or through others, grouped by distance
+- `crew graph affected <file> --depth 3`: every file that imports it, directly or through others, grouped by distance. This also shows which tests to run
 - `crew graph cycles`: circular imports, leaving out type-only ones
 - `crew graph hubs`: the most connected code, for finding your way around
 - `crew graph chain <from> <to>`: how one function reaches another

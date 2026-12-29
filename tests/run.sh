@@ -150,6 +150,25 @@ gate s2 false "[]" "$tmp/wt"; is "applies in worktrees too" 2 $?
 git worktree remove --force "$tmp/wt"
 git checkout -q a.txt
 
+echo "# weakened tests"
+git config crew.check true
+mkdir -p test && printf 'it("adds", f);\nit("moves", f);\nit("goes", f);\n' >test/a.test.js && echo x >test/b.test.js && echo y >notes.js && git add . && git commit -qm tests
+start_session w >/dev/null
+echo 'z.skip(1)' >>notes.js && echo 'it("more", f);' >>test/a.test.js
+gate w false; is "ordinary changes to tests are fine" 0 $?
+printf 'it.skip("adds", f);\nit("moves", f);\n' >test/a.test.js && git rm -q test/b.test.js
+gate w false; is "stops when tests are skipped or deleted" 2 $?
+has "names the deleted file" "deleted: test/b.test.js" "$(cat "$tmp/err")"
+has "names the skipped test" 'test/a.test.js: it.skip("adds"' "$(cat "$tmp/err")"
+gate w true; is "but says it only once" 0 $?
+git add -A && git commit -qm weaker && echo more >>notes.js
+rm .git/crew/w.weak; gate w false; is "sees it after a commit too" 2 $?
+start_session w2 >/dev/null; echo again >>notes.js
+gate w2 false; is "does not blame a later session" 0 $?
+git mv test/a.test.js test/c.test.js
+gate w2 false; is "moving a test is not deleting it" 0 $?
+git reset -q --hard; git config --unset crew.check
+
 echo "# format"
 mkdir -p web/node_modules/.bin web/src
 printf '#!/bin/sh\necho formatted >"$2"\n' >web/node_modules/.bin/prettier && chmod +x web/node_modules/.bin/prettier

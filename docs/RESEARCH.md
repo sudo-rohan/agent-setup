@@ -151,6 +151,73 @@ The middle row is the lesson. Opus asked the graph, did not trust the answer bec
 
 **What others found.** An [independent test](https://dev.to/harrisonsec/i-tested-codegraph-on-hono-the-tool-call-savings-reproduce-the-cost-savings-dont-389p) of a similar tool also saw broad questions get 29% cheaper and narrow ones 22% to 43% dearer. A [study of 31 languages](https://arxiv.org/abs/2603.27277) measured 10 times fewer tokens and somewhat lower answer quality, 83% against 92%. Graphify's own "71.5x" compares it with reading every file in the project, which no coding agent does.
 
+## The customer tester
+
+**Why a separate tester.** Anthropic's work on [long-running agents](https://www.anthropic.com/engineering/harness-design-long-running-apps) found that agents "reliably skew positive" about their own work, and that a separate agent clicking through the app caught features that existed in the code but did nothing on the screen. A round of testing cost $3 to $4, next to $37 to $71 for a round of building. It also found that such testers check too little and talk themselves into approving. An [earlier post](https://www.anthropic.com/engineering/effective-harnesses-for-long-running-agents) says results improved a lot once the agent was told to test as a person would.
+
+**What others learned**
+
+- [WebProber](https://arxiv.org/abs/2509.05197) sent an agent to 120 websites: 85% of the bugs it reported were not real, mostly because of its own browser. So the tester repeats each bug in a new session and rules out its tools first.
+- [PersonaTester](https://arxiv.org/abs/2603.24160) gave testers different habits, such as careless typing or wandering about. They found more bugs than testers without a personality. The five passes come from there.
+
+**What was measured.** Two demo apps, each in a version with planted bugs and one without. A script confirmed that every planted bug was present in one and absent from the other. The tester was improved on the first app only.
+
+| Tester | First app, 12 bugs | Second app, 10 bugs |
+| --- | --- | --- |
+| Plain prompt, Sonnet | 5, 6 | 2, 3 |
+| Plain prompt, Haiku | not run | 4, 6 |
+| First version (habits listed), Haiku | 6, 7 | not run |
+| First version, Sonnet | 5, 7 | not run |
+| First version, Opus | 10, 10 | not run |
+| **Five passes and a table, Haiku** | 10, 10, 11 | 5, 7, 7, 8, 9 |
+| Five passes and a table, Sonnet | 7, 8, 8 | 2 |
+| Five passes and a table, Opus | 12 | 10, 10 |
+
+- Listing good habits barely helped. Fixed passes, with a table to fill in, did.
+- Haiku varies from run to run. Two runs together found 8.6 of 10 on average on the second app, and 7 at worst. That is why two go out while building, and Opus does the last check before shipping.
+- **False alarms:** testers also complained about the versions without planted bugs. Ten of those complaints about the second app were checked with a script, and nine were real mistakes in the demo. Haiku did add some nitpicks. Claude confirms every bug before fixing it for that reason.
+
+**Why Playwright's command line tool.** It is Microsoft's own, uses the Chrome you already have, and works from any agent that can run commands. Claims that it uses far fewer tokens than the MCP version [did not hold up](https://www.checklyhq.com/blog/mcp-vs-cli-token-efficiency/) when repeated, so that was not a reason.
+
+## Coding practices
+
+### Writing tests first
+
+The well-known practice is test-driven development: write one failing test, make it pass, tidy up, repeat. For AI agents, the evidence is weaker than its reputation:
+
+- [One study](https://arxiv.org/abs/2603.17973) told small models to follow TDD steps, and broken existing tests rose from 6.1% to 9.9%. Telling them which tests to run brought it down to 1.8%.
+- [Another](https://arxiv.org/abs/2602.07900) found that asking agents to write more or fewer tests made no significant difference to how many tasks they solved.
+- [A trial on Martin Fowler's site](https://martinfowler.com/articles/exploring-gen-ai/tdd-in-the-agent-loop.html) used 3 to 8.5 times the tokens for no better code. The author thinks that going one test at a time gets in the way of designing the whole thing first.
+
+So four ways of working were compared here, using `crew:implementer` on Sonnet. There were two tasks with 11 detailed rules each. The code was graded by hidden tests. The agent's own tests were then run against 12 versions of the code with a deliberate mistake, to see how many they would catch.
+
+| Way of working | Runs | Code correct | Mistakes caught by its tests | Cost |
+| --- | --- | --- | --- | --- |
+| No instruction | 14 | 100% | 10.3 of 12 | $0.17 |
+| Strict TDD, one test at a time | 14 | 100% | 11.0 of 12 | $0.18 |
+| **All test cases first, then the code** | 14 | 100% | **11.4 of 12** | $0.18 |
+| Tests after, then break the code to check them | 6 | 100% | 11.2 of 12, and 7 wrong tests | $0.31 |
+
+The code was right every time, so this says nothing about correctness. What improves is the safety net that the tests leave for the next change. The wording that ships was then run 8 more times: 11.4 of 12.
+
+### What else is in, and why
+
+| Practice | Evidence |
+| --- | --- |
+| Never switch off a test | Agents sometimes [edit or delete tests](https://arxiv.org/abs/2511.21654) to get a pass. It is rare, but it looks like success, so a script checks for it instead of a sentence asking nicely |
+| A check that isn't the author's own | Agents pass the tests they can see while [failing hidden ones](https://arxiv.org/abs/2605.21384), and the gap grows with the size of the code. The reviewer and tester exist for this |
+| Work out expected values from the requirement | Tests written by agents are usually valid, but [caught only 19% to 56%](https://arxiv.org/abs/2610.13065) of planted mistakes |
+| Small changes | One of seven practices that Google's [DORA research](https://services.google.com/fh/files/misc/2025_state_of_ai_assisted_software_development.pdf) links to good results with AI. The same research links AI use to less stable releases |
+
+### Left out
+
+| Practice | Why |
+| --- | --- |
+| Strict one-test-at-a-time TDD | Beaten by the full list, above |
+| Breaking the code on purpose to check every test (mutation testing) | Cost nearly twice as much, caught no more, and added wrong tests |
+| Random-input (property-based) testing for everything | I found no study showing that it improves agents' code. Worth using by hand for parsers and maths |
+| A target for test coverage | Coverage counts lines that ran, not mistakes that would be caught |
+
 ## Changes tested before they were kept
 
 | Change | Test | Result |
@@ -175,6 +242,8 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 
 ## Not proven
 
+- The tester was measured on two small demo apps, not a large real one.
+- The test-first comparison used Sonnet 5.5 and small, self-contained tasks.
 - The benchmarks above predate Opus 5.6 and Sonnet 5.6. The prices are the same, but the scores may differ.
 - `crew` was tested with stand-ins for cmux and tmux, not the real programs. The cmux options were checked against its source code.
 - The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.

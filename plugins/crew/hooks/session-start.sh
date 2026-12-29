@@ -25,5 +25,5 @@ dir=$(state_dir)
 mkdir -p "$dir"
 find "$dir" -type f -mtime +7 -delete 2>/dev/null
 passed="$dir/$(jq -r '.session_id' <<<"$input").passed"
-[ -f "$passed" ] || fingerprint >"$passed"
+[ -f "$passed" ] || { fingerprint >"$passed"; git rev-parse -q --verify HEAD >"${passed%.passed}.base"; }
 exit 0

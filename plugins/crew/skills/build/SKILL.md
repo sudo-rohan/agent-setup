@@ -21,7 +21,7 @@ Build this: $ARGUMENTS
 
 4. **Implement.** Give each implementer the goal, its files, the constraints, a similar file to copy the style from, and its check. Read every diff that comes back.
 
-5. **Prove it.** Run the whole check, not only the new tests. Use `crew:runner` if the output is long. If people will see the change, run the app and look at it.
+5. **Prove it.** Run the whole check, not only the new tests. Use `crew:runner` if the output is long. If people can see or click the change, follow the `test-drive` skill.
 
 6. **Review.** Send `crew:reviewer` the goal and the diff, without your reasoning, so that it judges the code and not the story. Fix what blocks, then run the check again. Skip the review only for a trivial change.
 
