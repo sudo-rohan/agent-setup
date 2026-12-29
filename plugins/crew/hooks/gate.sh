@@ -32,6 +32,18 @@ passed="$dir/$id.passed" tries="$dir/$id.tries"
 [ "$(cat "$passed" 2>/dev/null)" = "$(fingerprint)" ] && exit 0
 
 if out=$(bash -c "$check" 2>&1); then
+  # A green check proves nothing if tests were switched off to get it. Say so once.
+  base=$(cat "$dir/$id.base" 2>/dev/null || git rev-parse -q --verify HEAD)
+  weak=$([ -z "$base" ] || weakened_tests "$base")
+  if [ -n "$weak" ] && [ "$weak" != "$(cat "$dir/$id.weak" 2>/dev/null)" ]; then
+    printf '%s\n' "$weak" >"$dir/$id.weak"
+    {
+      echo "crew: the check passes, but tests were deleted or switched off in this session:"
+      head -n 20 <<<"$weak"
+      echo "If that was to get past a failure, put them back and fix the code. If it is right, tell the user which tests and why."
+    } >&2
+    exit 2
+  fi
   fingerprint >"$passed"
   rm -f "$tries"
   exit 0

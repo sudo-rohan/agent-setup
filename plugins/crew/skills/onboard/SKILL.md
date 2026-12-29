@@ -12,6 +12,7 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
 
 2. **Write `CLAUDE.md`**, or improve the one that exists without dropping what the user wrote. Keep it under 60 lines. Include only what an agent could not learn by reading the code:
    - the proven commands, including how to run a single test
+   - for an app: how to start it, its local address, and how to sign in with a test account. Name where the password is kept, and don't write it down here
    - conventions that differ from the norm, and any trap that costs people time
    - what must never be touched
 
@@ -29,6 +30,8 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
 
 5. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
 
-6. **Check the code graph.** If the repo has more than about 300 files, run `crew graph hubs`. If graphify is missing, tell the user that `~/.agent-setup/install.sh --graphify` adds it, and what it is for: how far a change reaches, and circular imports.
+6. **Let the customer tester work.** If this is a web app, offer to add `Bash(playwright-cli *)` to `permissions.allow` in `.claude/settings.json`. Explain that it lets `crew:tester` use a browser without asking each time. Add it only if the user agrees. If `playwright-cli` is missing, `~/.agent-setup/install.sh --browser` adds it.
+
+7. **Check the code graph.** If the repo has more than about 300 files, run `crew graph hubs`. If graphify is missing, tell the user that `~/.agent-setup/install.sh --graphify` adds it, and what it is for: how far a change reaches, and circular imports.
 
 Finish by telling the user which commands work, what the gate runs, and anything that is broken.

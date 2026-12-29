@@ -5,10 +5,14 @@ One command turns Claude Code into a small engineering team: Opus thinks and dri
 ## Set it up
 
 ```bash
-gh repo clone sudo-rohan/agent-setup ~/.agent-setup && ~/.agent-setup/install.sh --cmux --graphify
+gh repo clone sudo-rohan/agent-setup ~/.agent-setup && ~/.agent-setup/install.sh --cmux --graphify --browser
 ```
 
-Both options can be left out. `--cmux` adds the [cmux](https://cmux.com) terminal for running several agents, and `--graphify` adds [a map of large codebases](#the-code-graph). If Claude Code is missing, the installer offers to install it. You need `git`, `jq` and [`gh`](https://cli.github.com).
+Each option can be left out:
+
+- `--cmux` adds the [cmux](https://cmux.com) terminal for running several agents
+- `--graphify` adds [a map of large codebases](#the-code-graph)
+- `--browser` lets [the customer tester](#the-customer-tester) use your app. It needs Node.js If Claude Code is missing, the installer offers to install it. You need `git`, `jq` and [`gh`](https://cli.github.com).
 
 Then, in each project:
 
@@ -35,6 +39,7 @@ The session you type into is the **driver**. It owns the goal, splits up the wor
 | `crew:architect` | Opus | high | Hard design choices, bugs that survived two fixes | no |
 | `crew:implementer` | Sonnet | medium | Writes code and tests from a brief | yes |
 | `crew:reviewer` | Opus | high | Reviews the diff with fresh eyes | no |
+| `crew:tester` | Haiku, two at a time | medium | Uses your app in a browser like a customer | no |
 | `crew:scout` | Haiku | medium | Opens files, finds things, traces usages | no |
 | `crew:runner` | Haiku | low | Runs tests and builds, reports only the failures | no |
 
@@ -71,8 +76,9 @@ Sources and the full reasoning are in [docs/RESEARCH.md](docs/RESEARCH.md).
 | --- | --- | --- |
 | `/crew:onboard` | Finds the commands that work, writes a short `CLAUDE.md`, turns on the gate | you |
 | `/crew:spec` | Turns a rough idea into a one-page spec, then has a fresh agent read it cold to find the gaps | you or Claude |
-| `/crew:build` | Scout, plan, write, test, review | you or Claude |
-| `/crew:tdd` | Writes the failing test first | you or Claude |
+| `/crew:build` | Scout, plan, write, test, try it in a browser, review | you or Claude |
+| `/crew:test-drive` | Runs your app, sends testers through it like customers, fixes what breaks | you or Claude |
+| `/crew:tdd` | Writes the test cases before the code | you or Claude |
 | `/crew:debug` | Finds the cause before changing code | you or Claude |
 | `/crew:parallel` | Splits work so that agents don't collide | you or Claude |
 | `/crew:ship` | Checks, reviews, commits, opens the PR. Never merges | you |
@@ -107,6 +113,62 @@ Good to know:
 - Run `claude` once in a repo and accept the trust prompt before you use `crew` there.
 - Every agent is a full session on your quota. `fan` stops at 5 unless you raise `--max`. Three to five is about what one person can review.
 - If your app needs ignored files such as `.env`, list them in `.worktreeinclude`. Each worktree gets a copy.
+
+## The customer tester
+
+Tests check what the author thought of. Customers do everything else: they double-click Pay, change their mind, press Enter in the wrong box and use a small phone.
+
+```
+/crew:test-drive                       test the current change
+/crew:test-drive the checkout page     test something in particular
+```
+
+`/crew:build` and `/crew:ship` do this by themselves when a change is something people can see or click.
+
+**How it works**
+
+1. Claude reads the change and lists every button, field and message it affects.
+2. It starts your app on your machine and sends `crew:tester`, which opens a real browser. The tester isn't told how the code works or what Claude suspects.
+3. The tester makes five passes over every control on the list:
+
+   | Pass | What it does |
+   | --- | --- |
+   | Straight through | The main job from start to finish, checking every number and message |
+   | Everything twice | Double-clicks, repeats, and looks for duplicates |
+   | Changing your mind | Goes below one, removes things, undoes, goes back, refreshes |
+   | Careless typing | Extra spaces, O'Brien, Zoë, very long text, nothing at all, Enter in every box |
+   | On a phone | The whole job again on a small screen, looking at each picture |
+
+4. Claude confirms each bug, writes a test that fails because of it, fixes it, and sends a new tester to check.
+
+**How well does it work?** Measured on two small demo apps with bugs planted in them. The second app was never used while writing the tester:
+
+| Tester | First app (12 bugs) | Second app (10 bugs) | Cost per run |
+| --- | --- | --- | --- |
+| "Test this app and report bugs", Sonnet | 5, 6 | 2, 3 | about $0.13 |
+| **`crew:tester`, Haiku** | 10, 10, 11 | 5, 7, 7, 8, 9 | about $0.10 |
+| `crew:tester`, Opus | 12 | 10, 10 | about $1.65 |
+
+Haiku beats Sonnet here because it follows the five passes to the letter, while Sonnet hurries. While you build, Claude sends two Haiku testers together, which found 8.6 of 10 on average in the second app. For the last check before shipping, and for payments, sign-in or personal data, it sends Opus.
+
+Testers work in the background, where nobody can answer a permission question. So allow the browser tool once per project: `/crew:onboard` offers to add `Bash(playwright-cli *)` to your permissions.
+
+It can't promise that there are no bugs. It finds what breaks when the app is used in these ways. It only runs against a copy on your machine or a staging site, never the live one.
+
+## Coding practices
+
+These were chosen by research and testing, not by reputation. [docs/RESEARCH.md](docs/RESEARCH.md#coding-practices) has the evidence, and what was left out.
+
+| Practice | What it means | Where it happens |
+| --- | --- | --- |
+| **Test cases first** | Turn the requirement into a full list of test cases, then write the code. This is a simple form of test-driven development (TDD) | `crew:implementer`, `/crew:tdd` |
+| **Agree on "done" first** | Every task starts with a check that proves it works | `/crew:spec`, `/crew:build` |
+| **Never switch off a test** | If tests were deleted or skipped, Claude is stopped and must explain | the quality gate |
+| **Someone else checks** | The agent that wrote the code never approves it | `crew:reviewer`, `crew:tester` |
+| **Every bug leaves a test** | A test that fails because of the bug comes before the fix | `/crew:debug`, `/crew:test-drive` |
+| **Find the cause first** | No code changes until the failure is explained | `/crew:debug` |
+| **Small changes** | One idea per pull request | `/crew:ship` |
+| **Let tools enforce style** | A linter and type checker, not reminders | `/crew:onboard` |
 
 ## The code graph
 
@@ -144,6 +206,7 @@ That is why the scout still uses plain search. The graph also misses function ca
 | When | What happens |
 | --- | --- |
 | Claude finishes a turn that changed files | Runs your repo's check. If it fails, Claude goes back and fixes it, up to 3 times |
+| The check passes, but tests were deleted or skipped to get there | Claude is stopped once, and has to restore them or tell you why |
 | Claude edits a file | Formats it with the formatter your project already uses (Prettier, Biome, Ruff, gofmt, rustfmt) |
 | Claude is about to force push, `reset --hard`, `git clean`, or `rm -rf` a whole folder | Asks you first |
 | Claude tries `--no-verify` | Refused, and told to fix the problem |
