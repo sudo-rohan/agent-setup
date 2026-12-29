@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Prints the routing rules, which Claude Code adds to the session's context.
+# Prints the routing rules, which Claude Code adds to the session's context,
+# and how to use the code graph if graphify is installed and the repo is big.
 # In a repo with a gate, also records the starting state so that changes made
 # before this session don't trigger it.
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -10,6 +11,12 @@ cat "$here/../routing.md"
 command -v jq >/dev/null || { echo "crew: jq is missing, so its hooks are off. Install jq." >&2; exit 0; }
 cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || exit 0
+
+# On a small repo, search answers everything that a graph could.
+if command -v graphify >/dev/null && [ "$(git ls-files | wc -l)" -ge 300 ]; then
+  cat "$here/../graph.md"
+fi
+
 [ -n "$(git config --get crew.check)" ] || exit 0
 
 # shellcheck source=lib.sh

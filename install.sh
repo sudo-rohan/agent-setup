@@ -7,6 +7,7 @@ usage() {
 Usage: ./install.sh [options]
 
   --cmux        also install cmux, a terminal for running several agents (macOS)
+  --graphify    also install graphify, which maps large codebases for crew graph
   --yes         say yes to every question
   --uninstall   remove everything this script added
   -h, --help    show this help
@@ -15,10 +16,11 @@ EOF
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 bindir=${CREW_BIN_DIR:-$HOME/.local/bin}
-yes='' cmux='' uninstall=''
+yes='' cmux='' graphify='' uninstall=''
 for a in "$@"; do
   case "$a" in
     --cmux) cmux=1 ;;
+    --graphify) graphify=1 ;;
     --yes) yes=1 ;;
     --uninstall) uninstall=1 ;;
     -h | --help) usage; exit ;;
@@ -39,7 +41,7 @@ if [ -n "$uninstall" ]; then
   claude plugin uninstall crew@agent-setup --yes || true
   claude plugin marketplace remove agent-setup || true
   if [ "$(readlink "$bindir/crew" 2>/dev/null)" = "$here/plugins/crew/bin/crew" ]; then rm "$bindir/crew"; fi
-  say "Removed. You can delete $here now. Claude Code and cmux were left alone."
+  say "Removed. You can delete $here now. Claude Code, cmux and graphify were left alone."
   exit
 fi
 
@@ -83,6 +85,15 @@ if [ -n "$cmux" ]; then
   elif [ -d /Applications/cmux.app ] || command -v cmux >/dev/null; then echo "cmux is already installed."
   elif command -v brew >/dev/null; then say "Installing cmux"; brew install --cask cmux
   else echo "Get cmux from https://cmux.com (Homebrew was not found)."; fi
+fi
+
+if [ -n "$graphify" ]; then
+  # The package really is spelled with two y's. Only the command is needed:
+  # "graphify install" would also edit your CLAUDE.md.
+  if command -v graphify >/dev/null; then echo "graphify is already installed."
+  elif command -v uv >/dev/null; then say "Installing graphify"; uv tool install 'graphifyy>=0.9.130'
+  elif command -v pipx >/dev/null; then say "Installing graphify"; pipx install 'graphifyy>=0.9.130'
+  else echo "graphify needs uv. Install it from https://docs.astral.sh/uv, then run this again." >&2; fi
 fi
 
 say "Checking"
