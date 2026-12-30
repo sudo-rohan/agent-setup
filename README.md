@@ -207,6 +207,7 @@ That is why the scout still uses plain search. The graph also misses function ca
 | --- | --- |
 | Claude finishes a turn that changed files | Runs your repo's check. If it fails, Claude goes back and fixes it, up to 3 times |
 | The check passes, but tests were deleted or skipped to get there | Claude is stopped once, and has to restore them or tell you why |
+| A long conversation is compacted | Claude is told what the summary must keep: your rules, decisions, failed attempts, and results that were only seen in command output |
 | Claude edits a file | Formats it with the formatter your project already uses (Prettier, Biome, Ruff, gofmt, rustfmt) |
 | Claude is about to force push, `reset --hard`, `git clean`, or `rm -rf` a whole folder | Asks you first |
 | Claude tries `--no-verify` | Refused, and told to fix the problem |
@@ -220,6 +221,8 @@ git config crew.check "npm run typecheck && npm test"
 Keep it to about a minute. `git config --unset crew.check` turns it off. It lives in `.git/config` on purpose: that file isn't part of a clone, so nobody else's repo can use it to run commands on your machine.
 
 The guard on risky commands catches mistakes. It is not a security boundary.
+
+**Long conversations.** When a conversation fills up, Claude Code replaces it with a summary. In our tests, that summary kept everything the user had said, but almost nothing that Claude had only seen in command output. The note fixes that, and makes each compaction about 20 seconds slower. For rules that must always hold, `CLAUDE.md` is still the best place, because it is read again after every compaction.
 
 ## Worth adding
 
