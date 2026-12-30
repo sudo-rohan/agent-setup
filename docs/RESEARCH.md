@@ -37,7 +37,7 @@ All of these come from Anthropic's [cost and intelligence guide](https://platfor
 | Opus driving Haiku | 0.677 | $47 |
 
 - With Sonnet workers, a Fable driver scored the same as an Opus driver and cost 19% more. The workers set the ceiling.
-- Fable was best when it did all the work itself, at 2.8 times the cost of Opus. That is why it is the last step on the escalation ladder and not the default.
+- Fable was best when it did all the work itself, at 2.8 times the cost of Opus. That is why it is not the default. It isn't on the escalation ladder either, because on some plans it needs extra usage credits, and a last resort has to work for everyone.
 
 **Ordinary coding tasks** (134 tasks with hidden tests):
 
@@ -105,13 +105,34 @@ These used older models, and SkillsBench wrote its skills to fit its tasks. They
 | --- | --- | --- |
 | [Graphify](https://github.com/Graphify-Labs/graphify) | **Built in** as `crew graph` | Clear win on whole-codebase questions, none on simple lookups. Measured below |
 | [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model) (published by Google, not an official product) | **Core idea built in**, full plugin optional | The author of a spec can't see what it leaves out, so a fresh agent reads it with no background. The full version runs about nine reviewers per review and has no published measurements |
-| [Ponytail](https://github.com/DietrichGebert/ponytail) | Optional | Good rules against over-building, and its own benchmark reports 53% less code. Adding similar rules to `crew:implementer` changed nothing in the test below, so they were taken out again |
+| [Ponytail](https://github.com/DietrichGebert/ponytail) | **Installed with the setup** | Shorter code with nothing lost, in independent tests and in the one [below](#ponytail) |
 | [Impeccable](https://github.com/pbakaus/impeccable) | Optional, for user interfaces | The only design skill found with a detector that checks each edit. Not for projects without a UI |
 | "Unslop" | Not included | At least a dozen projects share the name. [heydamir/unslop](https://github.com/heydamir/unslop) is for UI and overlaps with Impeccable. [theclaymethod/unslop](https://github.com/theclaymethod/unslop) and [mshumer/unslop](https://github.com/mshumer/unslop) are mostly for prose, and the first says its latest benchmark did not meet its own bar. For code, a linter does this job better |
 | [@cloudflare/oxlint-config](https://github.com/cloudflare/oxlint-config) | Suggested by `/crew:onboard` for TypeScript | A linter rule is enforced every time, and a written rule is not |
 | [Agent-Reach](https://github.com/Panniantong/Agent-Reach) | Not included | Lets agents read Reddit, X, YouTube and similar sites. Coding rarely needs that, and Claude Code already has web search and `gh`. It can copy site logins from Chrome, warns that sites may restrict accounts used this way, and has the agent follow install steps from a web page that can change. If you need it, use a spare account |
 | [Superpowers](https://github.com/obra/superpowers), [mattpocock/skills](https://github.com/mattpocock/skills) | Not included | Good, but they cover the same ground as the skills here |
 | Framework skills, such as [shadcn's](https://github.com/shadcn-ui/ui) | Add per project | Useful only where that framework is used |
+
+## Ponytail
+
+**What others measured**
+
+- [Upstash](https://upstash.com/blog/ponytail-claude-code-benchmark) ran 480 sessions on Opus 5.5. On Ponytail's own tasks there was 56% less code at 31% lower cost. Hidden tests passed as often as without it: 133 of 135 against 134 of 135.
+- The gain depends on the task. Open requests, such as "add a date picker", shrank by 69%. Tasks with an exact description shrank by about a third and cost the same.
+- JetBrains [measured less](https://blog.jetbrains.com/ai/2026/07/ponytail-skill-claude-tested/): 15% less code and 10% lower cost over 80 tasks.
+
+**What was measured here.** The two detailed tasks from the [test-first comparison](#writing-tests-first), with `crew:implementer` on Sonnet 5.6, 6 runs each:
+
+| | Code correct | Lines of code | Mistakes caught by its tests | Time | Cost |
+| --- | --- | --- | --- | --- | --- |
+| Without Ponytail | 100% | 85 | 10.0 of 12 | 65 s | $0.27 |
+| With Ponytail | 100% | 63 | 11.3 of 12 | 52 s | $0.24 |
+
+- Ponytail asks for "one small test", which could have undone the test-cases-first rule. It didn't. On Sonnet 5.5 the tests caught 11.0 of 12 with it and 11.4 without, and on 5.6 the order was reversed, so the difference is noise.
+- `crew:reviewer` still found all four planted problems in a spec, and still ended with its verdict, in two runs out of two.
+- In a live session, the implementer and reviewer received Ponytail's rules, and the scout and runner did not.
+
+**What it does on your machine.** Version 5.4.0 was read before including it. It adds its rules at the start of a session. It can send data to a web address only if you set one. Its task board, which writes a file after every turn, is switched off by the installer.
 
 ## The code graph
 
@@ -276,7 +297,8 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 
 - The compaction test used short, tidy output. The note says to shorten anything over about 100 lines, and that was not measured.
 - The tester was measured on two small demo apps, not a large real one.
-- The test-first comparison used Sonnet 5.5 and small, self-contained tasks.
+- The test-first comparison of four ways of working used Sonnet 5.5 and small, self-contained tasks.
+- Ponytail was not measured with the architect.
 - The benchmarks above predate Opus 5.6 and Sonnet 5.6. The prices are the same, but the scores may differ.
 - `crew` was tested with stand-ins for cmux and tmux, not the real programs. The cmux options were checked against its source code.
 - The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.

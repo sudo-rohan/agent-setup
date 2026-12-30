@@ -223,5 +223,48 @@ echo 'no separator' >"$tmp/bad"
 (cd "$tmp" && "$crew" run x y >/dev/null 2>&1); is "refuses to run outside a repo" 1 $?
 CMUX_WORKSPACE_ID=1 "$crew" team --continue; is "team uses cmux's version inside cmux" "cmux [claude-teams] [--continue]" "$(calls)"
 
+echo "# install"
+ibin="$tmp/ibin"; icfg="$tmp/icfg"; mkdir -p "$ibin" "$icfg"
+cat >"$ibin/claude" <<'EOF'
+#!/bin/sh
+echo "$*" >>"$ILOG"
+case "$*" in
+  --version) echo "$(cat "$IVER") (Claude Code)" ;;
+  update) [ -n "$ISTUCK" ] || echo 2.1.400 >"$IVER" ;;
+  "plugin list --json") if [ -f "$IPONY" ]; then echo '[{"id":"ponytail@ponytail","scope":"user"}]'; else echo '[]'; fi ;;
+  "plugin list") echo "crew@agent-setup ponytail@ponytail" ;;
+  "plugin marketplace list --json") echo '[]' ;;
+  "plugin install ponytail@ponytail"*) [ -z "$IFAIL" ] || exit 1; touch "$IPONY" ;;
+  "plugin uninstall ponytail"*) rm -f "$IPONY" ;;
+esac
+EOF
+printf '#!/bin/sh\n' >"$ibin/node"; chmod +x "$ibin/claude" "$ibin/node"
+export ILOG="$tmp/ilog" IVER="$tmp/iver" IPONY="$tmp/ipony" ISTUCK='' IFAIL=''
+inst() { rm -f "$ILOG"; CLAUDE_CONFIG_DIR="$icfg" CREW_BIN_DIR="$tmp/iout" PATH="$ibin:$PATH" "$root/install.sh" "$@" </dev/null 2>&1; }
+conf() { jq -c "$1" "$icfg/settings.json"; }
+echo 2.1.400 >"$IVER"; echo '{"theme":"dark","env":{"A":"1"}}' >"$icfg/settings.json"
+inst >/dev/null; is "leaves a new enough Claude Code alone" 0 "$(grep -c '^update$' "$ILOG")"
+is "installs Ponytail" 1 "$(grep -c '^plugin install ponytail@ponytail' "$ILOG")"
+is "keeps the other settings" '["dark","1"]' "$(conf '[.theme,.env.A]')"
+pattern=$(jq -r .env.PONYTAIL_SUBAGENT_MATCHER "$icfg/settings.json")
+if real_node=$(PATH=${PATH#"$ibin":} command -v node); then
+  is "limits Ponytail to the right agents" "true true true false false false" "$("$real_node" -e \
+    'const r=new RegExp(process.argv[1],"i");console.log(["implementer","architect","reviewer","scout","runner","tester"].map(a=>r.test("crew:"+a)).join(" "))' "$pattern")"
+fi
+jq '.env.PONYTAIL_SUBAGENT_MATCHER="mine"' "$icfg/settings.json" >"$tmp/s" && cp "$tmp/s" "$icfg/settings.json"
+inst >/dev/null; is "updates Ponytail when it is there" 1 "$(grep -c '^plugin update ponytail' "$ILOG")"
+is "respects a pattern you chose" '"mine"' "$(conf .env.PONYTAIL_SUBAGENT_MATCHER)"
+echo 2.1.348 >"$IVER"
+inst >/dev/null; is "updates a Claude Code that is too old for 5.6" 1 "$(grep -c '^update$' "$ILOG")"
+echo 2.1.348 >"$IVER"
+ISTUCK=1; has "says so when the update did not work" "still older than" "$(inst)"; ISTUCK=''; echo 2.1.400 >"$IVER"
+rm -f "$IPONY"; IFAIL=1; out=$(inst); is "carries on when Ponytail can't be installed" 0 $?; IFAIL=''
+has "and says so" "could not be installed" "$out"
+echo '{broken' >"$icfg/settings.json"
+inst >/dev/null; is "never overwrites settings it can't read" '{broken' "$(cat "$icfg/settings.json")"
+echo '{"theme":"dark"}' >"$icfg/settings.json"; inst >/dev/null; inst --uninstall >/dev/null
+is "uninstall takes its setting back out" '{"theme":"dark"}' "$(conf .)"
+is "and keeps Ponytail unless you agree" yes "$([ -f "$IPONY" ] && echo yes || echo no)"
+
 echo
 if [ "$fails" -eq 0 ]; then echo "$count passed"; else echo "$fails of $count failed"; exit 1; fi
