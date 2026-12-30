@@ -218,6 +218,38 @@ The code was right every time, so this says nothing about correctness. What impr
 | Random-input (property-based) testing for everything | I found no study showing that it improves agents' code. Worth using by hand for parsers and maths |
 | A target for test coverage | Coverage counts lines that ran, not mistakes that would be caught |
 
+## Context compaction
+
+When a conversation gets too long, Claude Code replaces it with a summary. This is what gets lost, and what helps.
+
+**What others measured**
+
+- In [44 real Claude Code sessions](https://arxiv.org/abs/2610.31778) on older models, summaries kept 94% of what to build, but only about 64% of rules about how to work or what to leave alone. Rules were lost more often as compactions piled up.
+- In [one benchmark](https://arxiv.org/abs/2611.25673), coding tasks compacted late, with most of the work already saved, succeeded 86% of the time, against 64% when compacted early. So compact between tasks.
+- [Hiding old command output](https://arxiv.org/abs/2508.21433) roughly halved costs with no loss in solved tasks. The scout and runner keep such output out of the conversation in the first place.
+
+**What was measured here.** A clean session on Opus 5.6 with about 200,000 tokens and 120 facts: 60 stated by the user, 60 seen only in command output. It was compacted automatically, and the summary was checked for 38 of the user's facts and all 60 output figures. There were nine runs per row.
+
+| Note before compaction | Claude's memory feature | User's facts kept | Output figures kept | Time |
+| --- | --- | --- | --- | --- |
+| None | off | 38 of 38, every run | 3 or 4 of 60 | 18 s |
+| Short note | off | 38 of 38, every run | 60 of 60, every run | 26 s |
+| **Strict note** | off | 38 of 38, every run | 60 of 60, every run | 36 s |
+| Short note | on (the default) | 38 of 38, every run | 60 of 60 in 4 runs, 23 in 5 | 32 s |
+| **Strict note** | on (the default) | 38 of 38, every run | **60 of 60, every run** | 45 s |
+
+The short note asked for "figures, including ones seen only in command output". The strict one, in [`pre-compact.sh`](../plugins/crew/hooks/pre-compact.sh), says to copy results in full, command by command, and not to shorten them. The summary grows from about 1,900 to between 3,700 and 4,400 tokens.
+
+In an earlier test of the same session, three compactions in a row lost no more than one.
+
+**Left out**
+
+| Tool | Why |
+| --- | --- |
+| [compaction-repair](https://pypi.org/project/compaction-repair/) | Its author reports 98% recall against 67%, but it is days old, and its own test with the real `/compact` showed almost no gain |
+| [context-mode](https://github.com/mksglu/context-mode) | Popular, but its own test found no difference in correct answers |
+| A cheaper model for the summary | Cost some models up to 20 points in the first study above |
+
 ## Changes tested before they were kept
 
 | Change | Test | Result |
@@ -242,6 +274,7 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 
 ## Not proven
 
+- The compaction test used short, tidy output. The note says to shorten anything over about 100 lines, and that was not measured.
 - The tester was measured on two small demo apps, not a large real one.
 - The test-first comparison used Sonnet 5.5 and small, self-contained tasks.
 - The benchmarks above predate Opus 5.6 and Sonnet 5.6. The prices are the same, but the scores may differ.

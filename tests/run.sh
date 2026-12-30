@@ -61,6 +61,12 @@ pass|rm file.txt
 pass|npm test
 EOF
 
+echo "# pre-compact"
+note=$(echo '{"trigger":"auto","custom_instructions":null}' | bash "$hooks/pre-compact.sh"); code=$?
+is "succeeds, so it can't block a compaction" 0 $code
+has "says to keep details from command output" "only seen in command output" "$note"
+is "fits the 10,000 character limit" yes "$([ ${#note} -lt 10000 ] && echo yes || echo no)"
+
 echo "# session start"
 start_session() { jq -n --arg c "$repo" --arg s "$1" '{cwd:$c,session_id:$s,source:"startup"}' | bash "$hooks/session-start.sh"; }
 has "prints the routing rules" "You are the driver" "$(start_session s0)"

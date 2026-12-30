@@ -1,11 +1,19 @@
 {
-  "description": "Crew: routing rules at session start, a guard on risky git and rm commands, formatting after edits, and an opt-in check before Claude stops.",
+  "description": "Crew: routing rules at session start, a note on what to keep when compacting, a guard on risky git and rm commands, formatting after edits, and an opt-in check before Claude stops.",
   "hooks": {
     "SessionStart": [
       {
         "matcher": "startup|clear|compact",
         "hooks": [
           { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/session-start.sh"], "timeout": 20 }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "matcher": "manual|auto",
+        "hooks": [
+          { "type": "command", "command": "bash", "args": ["${CLAUDE_PLUGIN_ROOT}/hooks/pre-compact.sh"], "timeout": 10 }
         ]
       }
     ],
