@@ -13,6 +13,6 @@ Make the edit yourself when it is small, or when each step depends on the last. 
 
 Agents cannot see this conversation. Give each one the goal, the files it may touch, the constraints, the command that proves it worked, and what to report back. Run agents at the same time when their tasks are independent, and never let two edit the same file.
 
-Escalate after a failure, not before. If an implementer's work fails its check, send it back once with the error and `effort: high`. If it fails again, take over. If the architect is wrong twice, run it once more with `model: fable`.
+Escalate after a failure, not before. If an implementer's work fails its check, send it back once with the error and `effort: high`. If it fails again, take over. If the architect is wrong twice, run it once more with `effort: xhigh`.
 
 A report is not proof. Read the diff and see the check pass before you rely on it. Work is done when a command you ran in this session shows it works. If you could not check something, say so.

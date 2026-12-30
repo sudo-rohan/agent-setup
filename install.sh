@@ -17,6 +17,10 @@ EOF
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 bindir=${CREW_BIN_DIR:-$HOME/.local/bin}
+settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json
+min_claude=2.1.354 # the first version where opus and sonnet mean 5.6
+# Ponytail is for agents that decide what to build. These three only look, run and test.
+not_for='^(?!crew:(scout|runner|tester)$)'
 yes='' cmux='' graphify='' browser='' uninstall=''
 for a in "$@"; do
   case "$a" in
@@ -39,9 +43,25 @@ ask() {
   case "$a" in [yY]*) return 0 ;; *) return 1 ;; esac
 }
 
+old_claude() {
+  [ "$(printf '%s\n' "$min_claude" "$(claude --version | cut -d' ' -f1)" | sort -V | head -1)" != "$min_claude" ]
+}
+has_plugin() { claude plugin list --json | jq -e --arg id "$1" 'any(.[]; .id == $id and .scope == "user")' >/dev/null; }
+# edit_settings <jq filter>: changes the settings file, or leaves it alone if it can't be read.
+edit_settings() {
+  local new
+  [ -s "$settings" ] || { mkdir -p "$(dirname "$settings")"; echo '{}' >"$settings"; }
+  new=$(jq --arg v "$not_for" "$1" "$settings") || { echo "Could not read $settings, so it was not changed." >&2; return 0; }
+  printf '%s\n' "$new" >"$settings"
+}
+
 if [ -n "$uninstall" ]; then
   claude plugin uninstall crew@agent-setup --yes || true
   claude plugin marketplace remove agent-setup || true
+  edit_settings 'if .env.PONYTAIL_SUBAGENT_MATCHER == $v then del(.env.PONYTAIL_SUBAGENT_MATCHER) | if .env == {} then del(.env) else . end else . end'
+  if has_plugin ponytail@ponytail && ask "Remove Ponytail too?"; then
+    claude plugin uninstall ponytail@ponytail --yes || true
+  fi
   if [ "$(readlink "$bindir/crew" 2>/dev/null)" = "$here/plugins/crew/bin/crew" ]; then rm "$bindir/crew"; fi
   say "Removed. You can delete $here now. Claude Code, cmux, graphify and Playwright were left alone."
   exit
@@ -61,6 +81,15 @@ if ! command -v claude >/dev/null; then
   fi
 fi
 
+if old_claude; then
+  say "Updating Claude Code, so that agents use Opus 5.6 and Sonnet 5.6"
+  claude update || true
+  hash -r
+  if old_claude; then
+    echo "Claude Code is still older than $min_claude. Until you update it, agents use older models." >&2
+  fi
+fi
+
 say "Installing the crew plugin"
 if claude plugin marketplace list --json | jq -e --arg p "$here" 'any(.[]; .name == "agent-setup" and ((.path // .source.path // "") == $p))' >/dev/null; then
   claude plugin marketplace update agent-setup
@@ -72,6 +101,20 @@ if claude plugin list --json | jq -e 'any(.[]; .id == "crew@agent-setup")' >/dev
 else
   claude plugin install crew@agent-setup
 fi
+
+say "Installing Ponytail"
+if ! command -v node >/dev/null; then
+  echo "Ponytail needs Node.js. Install it from https://nodejs.org, then run this again." >&2
+elif has_plugin ponytail@ponytail; then
+  claude plugin update ponytail@ponytail || true
+else
+  claude plugin marketplace list --json | jq -e 'any(.[]; .name == "ponytail")' >/dev/null ||
+    claude plugin marketplace add DietrichGebert/ponytail || true
+  # Its task board writes a file after every turn, which nobody asked for.
+  claude plugin install ponytail@ponytail --config ledger=false ||
+    echo "Ponytail could not be installed. Everything else works without it. Run this again to retry." >&2
+fi
+if has_plugin ponytail@ponytail; then edit_settings '.env.PONYTAIL_SUBAGENT_MATCHER //= $v'; fi
 
 say "Linking the crew command into $bindir"
 mkdir -p "$bindir"

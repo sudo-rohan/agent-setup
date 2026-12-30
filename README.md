@@ -12,7 +12,7 @@ Each option can be left out:
 
 - `--cmux` adds the [cmux](https://cmux.com) terminal for running several agents
 - `--graphify` adds [a map of large codebases](#the-code-graph)
-- `--browser` lets [the customer tester](#the-customer-tester) use your app. It needs Node.js If Claude Code is missing, the installer offers to install it. You need `git`, `jq` and [`gh`](https://cli.github.com).
+- `--browser` lets [the customer tester](#the-customer-tester) use your app. It needs Node.js If Claude Code is missing, the installer offers to install it. If it is too old for the newest models, the installer updates it. You need `git`, `jq`, [`gh`](https://cli.github.com) and Node.js.
 
 Then, in each project:
 
@@ -27,7 +27,7 @@ claude            # new sessions have the crew
 | Check | `crew doctor` |
 | Remove | `~/.agent-setup/install.sh --uninstall` |
 
-The installer adds one plugin and one `crew` command. It doesn't touch your `CLAUDE.md` or your other settings.
+The installer adds two plugins (this one and [Ponytail](#ponytail)), the `crew` command, and one line in your settings that tells Ponytail which agents to leave alone. It doesn't touch your `CLAUDE.md` or your other settings.
 
 ## Who does what
 
@@ -66,9 +66,21 @@ Splitting work is not free. In the same research, one strong model beat a team w
 
 If you want Sonnet to write *all* the code, delete the paragraph that starts "Make the edit yourself" in [`routing.md`](plugins/crew/routing.md).
 
-If something fails, the work moves up: Sonnet retries at high effort, then the driver takes over. If the architect is wrong twice, it runs once more on Fable.
+If something fails, the work moves up: Sonnet retries at high effort, then the driver takes over. If the architect is wrong twice, it runs once more at extra-high effort.
 
 Sources and the full reasoning are in [docs/RESEARCH.md](docs/RESEARCH.md).
+
+### Always the latest models
+
+The agents ask for `opus`, `sonnet` and `haiku` by name, not by version. Today that means Opus 5.6, Sonnet 5.6 and Haiku 5.5, and newer versions when they come out. Claude Code decides what the names mean, so an old copy gives you old models. The installer updates anything older than 2.1.354, and `crew doctor` tells you if yours falls behind.
+
+### Ponytail
+
+[Ponytail](https://github.com/DietrichGebert/ponytail) makes Claude write the smallest code that fully does the job: reuse what is there, then the standard library, then an installed package, and only then something new. The setup installs it for you.
+
+It applies to your session and to the agents that plan, write and review. The scout, runner and tester don't get it, because they don't write code, and a tester shouldn't look for shortcuts. In our test on Sonnet 5.6, the code came out 26% shorter, 20% faster and 13% cheaper, and all of it was still correct.
+
+Say "stop ponytail" to switch it off for a session, or `/ponytail lite` for a gentler version. It is somebody else's project, so it updates on its own schedule: run the installer again to update it.
 
 ## Skills
 
@@ -231,7 +243,6 @@ These are separate projects, so nothing here installs them. Add one when you hav
 | Add | When | Know first |
 | --- | --- | --- |
 | `/plugin install typescript-lsp@claude-plugins-official` (also `pyright-lsp`, `gopls-lsp`, `rust-analyzer-lsp`, `swift-lsp` and more) | You want Claude to see type errors right after an edit | Needs that language's server installed |
-| [Ponytail](https://github.com/DietrichGebert/ponytail): `/plugin marketplace add DietrichGebert/ponytail`, then `/plugin install ponytail@ponytail` | Claude builds more than you asked for | Its own tests show about half the code for the same tasks |
 | [Impeccable](https://github.com/pbakaus/impeccable): `/plugin marketplace add pbakaus/impeccable`, then install it from `/plugin` | You build user interfaces and they look generic | Adds its own hook and goes online for updates and design ideas |
 | [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model): `/plugin marketplace add google/elephant-goldfish-model`, then `/plugin install egm@egm` | A design is big enough to deserve several rounds of review | One review runs about nine agents. `/crew:spec` has the core idea built in |
 
