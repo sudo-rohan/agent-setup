@@ -140,8 +140,11 @@ affected() {
   echo "Total: $total files import $file, directly or through others, within $depth steps. Type-only imports and tests are included."
 }
 
+# Gives up the graph lock, but never somebody else's.
+release() { [ "$(readlink "$lock" 2>/dev/null)" != "$$" ] || rm -f "$lock"; }
+
 graph() {
-  local q=${1:-help} self dir now i
+  local q=${1:-help} self dir now holder i
   case "$q" in
     help | -h | --help) graph_usage; return ;;
     hubs) shift; set -- god-nodes "$@" ;;
@@ -161,20 +164,26 @@ graph() {
 
   cd "$root"
   dir="$(state_dir)/graph"
-  lock="$dir.lock" # not local: the exit trap needs it
+  lock="$dir.held" # not local: the exit trap needs it
   mkdir -p "$dir"
   export GRAPHIFY_OUT="$dir"
   now=$(fingerprint)
   if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
     # Several agents may ask at once. One refreshes, and the others wait for it.
-    find "$lock" -maxdepth 0 -mmin +5 -exec rmdir {} \; 2>/dev/null || true
-    for ((i = 0; i < 120; i++)); do mkdir "$lock" 2>/dev/null && break; sleep 0.5; done
-    trap 'rmdir "$lock" 2>/dev/null || true' EXIT
+    # The lock is a link that names the process holding it. It is cleared only if
+    # that process is gone. Going by its age deleted fresh locks on Linux.
+    for ((i = 0; i < 300; i++)); do
+      ln -sn "$$" "$lock" 2>/dev/null && break
+      holder=$(readlink "$lock" 2>/dev/null) && ! kill -0 "$holder" 2>/dev/null &&
+        [ "$(readlink "$lock" 2>/dev/null)" = "$holder" ] && rm -f "$lock"
+      sleep 0.2
+    done
+    trap 'release' EXIT
     if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
       graphify update . --no-cluster >"$dir/build.log" 2>&1 || { tail -5 "$dir/build.log" >&2; die "graphify could not read this repo"; }
       printf '%s\n' "$now" >"$dir/.fingerprint"
     fi
-    rmdir "$lock" 2>/dev/null || true
+    release
     trap - EXIT
   fi
 

@@ -95,10 +95,17 @@ PATH="$tmp/gbin:$PATH" "$tmp/crew-link" graph hubs --top 3 >/dev/null 2>&1; code
 is "builds, then asks, through a symlink" "0 graphify update . --no-cluster out=$gdir
 graphify god-nodes --top 3 out=$gdir" "$code $(glog)"
 (cd sub && g cycles >/dev/null); is "does not rebuild when nothing changed" "graphify cycles out=$gdir" "$(glog)"
-echo change >>a.txt
-for _ in 1 2 3; do g cycles >/dev/null & done; wait
-is "three agents at once cause one rebuild" "1 3" "$(grep -c update "$GLOG") $(grep -c cycles "$GLOG")"; glog >/dev/null
-is "leaves no lock behind" no "$([ -e "$gdir.lock" ] && echo yes || echo no)"
+rounds=''
+for r in 1 2 3 4 5 6 7 8; do # several rounds, because a broken lock only shows now and then
+  echo "change $r" >>a.txt
+  for _ in 1 2 3 4; do g cycles >/dev/null & done; wait
+  rounds="$rounds $(grep -c update "$GLOG")/$(grep -c cycles "$GLOG")"; glog >/dev/null
+done
+is "agents that ask at once cause one rebuild" " 1/4 1/4 1/4 1/4 1/4 1/4 1/4 1/4" "$rounds"
+is "leaves no lock behind" no "$([ -L "$gdir.held" ] && echo yes || echo no)"
+sh -c 'exit 0' & dead=$!; wait "$dead"
+ln -s "$dead" "$gdir.held"; echo "after a crash" >>a.txt; SECONDS=0
+g cycles >/dev/null; is "clears the lock of an agent that crashed" "0 quick" "$? $([ $SECONDS -lt 5 ] && echo quick || echo slow)"; glog >/dev/null
 has "warns that callers can be incomplete" "Search before relying" "$(g callers x)"; glog >/dev/null
 g install >/dev/null; is "passes on questions only" "1 " "$? $(glog)"
 is "keeps the graph out of git status" "" "$(git status --porcelain | grep -v a.txt)"
