@@ -14,7 +14,7 @@ Tests check what the author thought of. A customer does everything else. This fi
 
 2. **Start the app** with the command in `CLAUDE.md`, in the background, and wait until it answers. Use local data and a test account. If it would charge a real card, send real messages or touch live data, stop and ask the user.
 
-   Check that `playwright-cli` is there, and run `playwright-cli --version` to see whether it is allowed. Testers work in the background, where nobody can answer a permission question. If it is missing, tell the user about `~/.agent-setup/install.sh --browser`. If it is refused, ask the user to allow `Bash(playwright-cli *)`.
+   Check that `playwright-cli` is there, and run `playwright-cli --version` to see whether it is allowed. Testers work in the background, where nobody can answer a permission question. If it is missing, tell the user about `~/.agent-setup/install.sh --browser` (`install.ps1` on Windows). If it is refused, ask the user to allow `Bash(playwright-cli *)`.
 
 3. **Send `crew:tester`** the address, the login, what changed and the list. Leave out what you suspect and how the code works, because you want its eyes and not yours. Send **two at the same time with the same brief**, because each one notices things that the other walks past. Send a pair for each area if the change covers several, and give testers separate accounts if they would get in each other's way. Send one with `model: opus` instead of the pair for the last check before shipping, and whenever a mistake would be expensive, such as in payments, sign-in or personal data. It costs about ten times as much and misses far less.
 

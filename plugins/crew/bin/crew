@@ -24,6 +24,16 @@ Options for run and fan:
 EOF
 }
 
+self=${BASH_SOURCE[0]}
+while [ -L "$self" ]; do
+  link=$(readlink "$self")
+  case "$link" in /*) self=$link ;; *) self=$(dirname "$self")/$link ;; esac
+done
+# shellcheck source=../hooks/lib.sh
+. "$(dirname "$self")/../hooks/lib.sh"
+
+installer=install.sh
+if on_windows; then installer=install.ps1; fi
 die() { echo "crew: $*" >&2; exit 1; }
 need() { command -v "$1" >/dev/null || die "$1 is not installed"; }
 
@@ -61,7 +71,14 @@ start() {
 
   if [ "$where" = bg ]; then
     # Background sessions move into their own worktree before their first edit.
-    (cd "$root" && claude --bg --name "$name" ${args[@]+"${args[@]}"} "$task")
+    (
+      cd "$root"
+      # Git Bash rewrites arguments that look like paths, so claude would get the task
+      # "/crew:build x" as "C:/Program Files/Git/crew:build x". This exempts the task alone.
+      # "*" would exempt everything, but the agent's own commands would inherit that.
+      if on_windows; then export MSYS2_ARG_CONV_EXCL="${task%%;*}"; fi
+      claude --bg --name "$name" ${args[@]+"${args[@]}"} "$task"
+    )
     return
   fi
 
@@ -129,7 +146,7 @@ affected() {
   for ((d = 1; d <= depth; d++)); do
     now=$(graphify affected "$file" --depth "$d" --relation imports --relation imports_from \
       --relation re_exports --relation dynamic_import |
-      sed -nE 's/^- .*\] (.+):L[0-9,L]+$/\1/p' | grep -vxF "$file" | sort -u || true)
+      tr -d '\r' | sed -nE 's/^- .*\] (.+):L[0-9,L]+$/\1/p' | grep -vxF "$file" | sort -u || true)
     new=$(comm -13 <(printf '%s\n' "$all") <(printf '%s\n' "$now") | sed '/^$/d')
     [ -n "$new" ] || break
     all=$now
@@ -141,44 +158,42 @@ affected() {
 }
 
 # Gives up the graph lock, but never somebody else's.
-release() { [ "$(readlink "$lock" 2>/dev/null)" != "$$" ] || rm -f "$lock"; }
+release() {
+  rm -f "$lock.$$"
+  [ "$(cat "$lock" 2>/dev/null)" != "$$" ] || rm -f "$lock"
+}
 
 graph() {
-  local q=${1:-help} self dir now holder i
+  local q=${1:-help} dir now holder i
   case "$q" in
     help | -h | --help) graph_usage; return ;;
     hubs) shift; set -- god-nodes "$@" ;;
     cycles | chain | affected | def | callers | callees | importers | outline | path | explain | query) ;;
     *) graph_usage >&2; die "unknown question: $q" ;;
   esac
-  command -v graphify >/dev/null || die "graphify is not installed. Run: install.sh --graphify"
+  command -v graphify >/dev/null || die "graphify is not installed. Run: $installer --graphify"
   in_repo
-
-  self=${BASH_SOURCE[0]}
-  while [ -L "$self" ]; do
-    i=$(readlink "$self")
-    case "$i" in /*) self=$i ;; *) self=$(dirname "$self")/$i ;; esac
-  done
-  # shellcheck source=../hooks/lib.sh
-  . "$(dirname "$self")/../hooks/lib.sh"
 
   cd "$root"
   dir="$(state_dir)/graph"
-  lock="$dir.held" # not local: the exit trap needs it
+  lock="$dir.lock" # not local: the exit trap needs it
   mkdir -p "$dir"
   export GRAPHIFY_OUT="$dir"
   now=$(fingerprint)
   if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
     # Several agents may ask at once. One refreshes, and the others wait for it.
-    # The lock is a link that names the process holding it. It is cleared only if
+    # The lock is a file that names the process holding it. It is cleared only if
     # that process is gone. Going by its age deleted fresh locks on Linux.
+    # A hard link makes it appear in one step with the name already inside. A
+    # symlink would too, but Git Bash on Windows can't make those.
+    trap 'release' EXIT
+    echo "$$" >"$lock.$$"
     for ((i = 0; i < 300; i++)); do
-      ln -sn "$$" "$lock" 2>/dev/null && break
-      holder=$(readlink "$lock" 2>/dev/null) && ! kill -0 "$holder" 2>/dev/null &&
-        [ "$(readlink "$lock" 2>/dev/null)" = "$holder" ] && rm -f "$lock"
+      ln "$lock.$$" "$lock" 2>/dev/null && break
+      holder=$(cat "$lock" 2>/dev/null) && [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null &&
+        [ "$(cat "$lock" 2>/dev/null)" = "$holder" ] && rm -f "$lock"
       sleep 0.2
     done
-    trap 'release' EXIT
     if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
       graphify update . --no-cluster >"$dir/build.log" 2>&1 || { tail -5 "$dir/build.log" >&2; die "graphify could not read this repo"; }
       printf '%s\n' "$now" >"$dir/.fingerprint"
@@ -206,13 +221,13 @@ doctor() {
       miss "Claude Code 2.1.354 or later, for Opus 5.6 and Sonnet 5.6. Run: claude update"
   else miss "claude: https://code.claude.com/docs"; fi
   if command -v jq >/dev/null; then ok "jq"; else miss "jq: the hooks need it"; fi
-  if claude plugin list 2>/dev/null | grep -q 'crew@agent-setup'; then ok "crew plugin"; else miss "crew plugin: run install.sh"; fi
-  if claude plugin list 2>/dev/null | grep -q 'ponytail@ponytail'; then ok "ponytail plugin"; else miss "ponytail plugin: run install.sh"; fi
+  if claude plugin list 2>/dev/null | grep -q 'crew@agent-setup'; then ok "crew plugin"; else miss "crew plugin: run $installer"; fi
+  if claude plugin list 2>/dev/null | grep -q 'ponytail@ponytail'; then ok "ponytail plugin"; else miss "ponytail plugin: run $installer"; fi
   if command -v gh >/dev/null; then ok "gh"; else opt "gh: /crew:ship uses it to open pull requests"; fi
   if command -v cmux >/dev/null || [ -d /Applications/cmux.app ]; then ok "cmux"
   elif [ "$(uname)" = Darwin ]; then opt "cmux: brew install --cask cmux"; fi
-  if command -v graphify >/dev/null; then ok "graphify"; else opt "graphify: install.sh --graphify, for crew graph"; fi
-  if command -v playwright-cli >/dev/null; then ok "playwright-cli"; else opt "playwright-cli: install.sh --browser, so crew:tester can use your app"; fi
+  if command -v graphify >/dev/null; then ok "graphify"; else opt "graphify: $installer --graphify, for crew graph"; fi
+  if command -v playwright-cli >/dev/null; then ok "playwright-cli"; else opt "playwright-cli: $installer --browser, so crew:tester can use your app"; fi
   if git rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "This repo"
     check=$(git config --get crew.check || true)

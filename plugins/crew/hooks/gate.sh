@@ -11,6 +11,8 @@ input=$(cat) # read first: leaving early would break the sender's pipe
 [ "${CREW_GATE:-}" = off ] && exit 0
 command -v jq >/dev/null || exit 0
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/lib.sh"
 get() { jq -r "$1" <<<"$input"; }
 
 [ "$(get '.permission_mode // ""')" = plan ] && exit 0
@@ -22,8 +24,6 @@ check=$(git config --get crew.check)
 # Subagents still working means the code is half-written. Check when they finish.
 [ "$(get '[.background_tasks[]? | select((.type // "") | test("agent|teammate|workflow"))] | length')" -gt 0 ] 2>/dev/null && exit 0
 
-# shellcheck source=lib.sh
-. "$here/lib.sh"
 dir=$(state_dir)
 mkdir -p "$dir"
 id=$(get '.session_id')

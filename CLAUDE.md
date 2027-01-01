@@ -1,8 +1,8 @@
 # agent-setup
 
-A Claude Code plugin (`plugins/crew`) and an installer for it. Bash and Markdown only.
+A Claude Code plugin (`plugins/crew`) and an installer for it. Bash and Markdown only, apart from `install.ps1`, which just finds Git Bash and runs `install.sh`.
 
-- Test: `bash tests/run.sh` (a few seconds, starts no agents)
+- Test: `bash tests/run.sh` and `bash tests/windows.sh` (seconds each, start no agents, can run at the same time)
 - Validate the plugin: `claude plugin validate ./plugins/crew --strict`
 - Try a change without installing: `claude --plugin-dir ./plugins/crew`
 
@@ -14,4 +14,5 @@ Things that are easy to get wrong:
 - Plugin agents ignore `hooks`, `mcpServers` and `permissionMode` in their frontmatter.
 - Don't clear a lock by its age. `find -mmin` deleted fresh ones on Linux, so the graph lock names the process that holds it.
 - Never let a hook run a command that comes from a file in the repo. A cloned repo could then run code by itself. That is why the gate reads `git config`.
+- Windows runs these scripts in Git Bash. `hooks.json` must not use `args`: that starts `bash` directly, which is WSL's. There are no symlinks, paths arrive as `C:\dir`, and arguments that start with `/` are rewritten on their way to native programs. Source `lib.sh` before using `jq`, and give it files through stdin.
 - Agents use model aliases (`opus`, `sonnet`, `haiku`), not full IDs, so they move to new versions by themselves.

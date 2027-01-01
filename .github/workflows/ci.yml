@@ -10,15 +10,20 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
+    defaults:
+      run:
+        shell: bash # Git Bash on Windows
     steps:
       - uses: actions/checkout@v7
       - name: Lint the shell scripts
         if: runner.os == 'Linux'
-        run: shellcheck -e SC2016 -x -P plugins/crew/hooks install.sh tests/run.sh plugins/crew/bin/crew plugins/crew/hooks/*.sh
+        run: shellcheck -e SC2016 -x -P plugins/crew/hooks install.sh tests/*.sh plugins/crew/bin/crew plugins/crew/hooks/*.sh
       - name: Check the JSON files
         run: jq -e . .claude-plugin/marketplace.json plugins/crew/.claude-plugin/plugin.json plugins/crew/hooks/hooks.json >/dev/null
       - name: Test
         run: bash tests/run.sh
+      - name: Test what is different on Windows
+        run: bash tests/windows.sh

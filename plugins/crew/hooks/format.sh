@@ -2,7 +2,11 @@
 # Formats the file Claude just edited, only with a formatter the project already
 # uses. Never blocks: a formatting problem is not worth interrupting work for.
 command -v jq >/dev/null || { cat >/dev/null; exit 0; }
+# shellcheck source=lib.sh
+. "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 file=$(jq -r '.tool_input.file_path // ""')
+# Windows sends C:\dir\file. Git Bash and native tools both understand C:/dir/file.
+if on_windows; then file=${file//\\//}; fi
 [ -f "$file" ] || exit 0
 dir=$(cd "$(dirname "$file")" && pwd) || exit 0
 
@@ -23,13 +27,14 @@ case "$file" in
     elif bin=$(nearest node_modules/.bin/prettier) &&
       { nearest .prettierrc .prettierrc.json .prettierrc.yml .prettierrc.yaml .prettierrc.js .prettierrc.cjs .prettierrc.mjs \
         prettier.config.js prettier.config.cjs prettier.config.mjs prettier.config.ts >/dev/null ||
-        { pkg=$(nearest package.json) && jq -e .prettier "$pkg/package.json"; }; }; then
+        { pkg=$(nearest package.json) && jq -e .prettier <"$pkg/package.json"; }; }; then
       cd "$dir" && "$bin/node_modules/.bin/prettier" --write "$file"
     fi ;;
   *.py)
     if root=$(nearest ruff.toml .ruff.toml pyproject.toml) &&
       { [ ! -f "$root/pyproject.toml" ] || [ -f "$root/ruff.toml" ] || [ -f "$root/.ruff.toml" ] || grep -q '^\[tool\.ruff' "$root/pyproject.toml"; }; then
       if [ -x "$root/.venv/bin/ruff" ]; then "$root/.venv/bin/ruff" format "$file"
+      elif [ -x "$root/.venv/Scripts/ruff.exe" ]; then "$root/.venv/Scripts/ruff.exe" format "$file"
       elif command -v ruff; then ruff format "$file"; fi
     fi ;;
   *.go) command -v gofmt && gofmt -w "$file" ;;

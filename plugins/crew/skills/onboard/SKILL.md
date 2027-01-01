@@ -24,13 +24,13 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
    git config crew.check "npm run typecheck && npm test"
    ```
 
-   This is stored in `.git/config`, so it stays on this machine and applies to every worktree. `git config --unset crew.check` turns it off.
+   This is stored in `.git/config`, so it stays on this machine and applies to every worktree. `git config --unset crew.check` turns it off. On Windows, the gate runs it in Git Bash, so see it pass there and not only in PowerShell.
 
 4. **Let tools enforce the style.** A rule that a linter checks beats one written in prose. If the repo has no linter or type check, offer to add the usual one for its language and include it in the gate. For TypeScript, `@cloudflare/oxlint-config` is a good strict default. Fix existing violations only if the user asks.
 
 5. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
 
-6. **Let the customer tester work.** If this is a web app, offer to add `Bash(playwright-cli *)` to `permissions.allow` in `.claude/settings.json`. Explain that it lets `crew:tester` use a browser without asking each time. Add it only if the user agrees. If `playwright-cli` is missing, `~/.agent-setup/install.sh --browser` adds it.
+6. **Let the customer tester work.** If this is a web app, offer to add `Bash(playwright-cli *)` to `permissions.allow` in `.claude/settings.json`. Explain that it lets `crew:tester` use a browser without asking each time. Add it only if the user agrees. If `playwright-cli` is missing, `~/.agent-setup/install.sh --browser` adds it (`install.ps1` on Windows).
 
 7. **Check the code graph.** If the repo has more than about 300 files, run `crew graph hubs`. If graphify is missing, tell the user that `~/.agent-setup/install.sh --graphify` adds it, and what it is for: how far a change reaches, and circular imports.
 
