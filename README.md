@@ -234,8 +234,9 @@ That is why the scout still uses plain search. The graph also misses function ca
 | The check passes, but tests were deleted or skipped to get there | Claude is stopped once, and has to restore them or tell you why |
 | A long conversation is compacted | Claude is told what the summary must keep: your rules, decisions, failed attempts, and results that were only seen in command output |
 | Claude edits a file | Formats it with the formatter your project already uses (Prettier, Biome, Ruff, gofmt, rustfmt) |
-| Claude is about to force push, `reset --hard`, `git clean`, or `rm -rf` a whole folder | Asks you first |
-| Claude tries `--no-verify` | Refused, and told to fix the problem |
+| Claude is about to force push, throw away uncommitted or stashed work, delete a branch that may not be merged, or `rm -rf` a whole folder | Asks you first |
+| Claude is about to change the quality gate or git's hooks | Asks you first |
+| Claude tries to skip git hooks, with `--no-verify`, `git commit -n` and the like | Refused, and told to fix the problem |
 
 The first one is the **quality gate**, and it does the most for quality. It is off until you give it a command, which `/crew:onboard` does for you:
 

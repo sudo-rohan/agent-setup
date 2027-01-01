@@ -71,6 +71,9 @@ guard() {
 is "covers both shells" "Bash|PowerShell" "$(jq -r '.hooks.PreToolUse[0].matcher' <"$hooks/hooks.json")"
 while IFS='#' read -r want tool cmd; do is "$tool: $cmd" "$want" "$(guard "$tool" "$cmd")"; done <<'EOT'
 deny#PowerShell#git commit --no-verify -m x
+deny#PowerShell#git.exe commit -n -m x
+ask#PowerShell#git config --unset crew.check
+ask#PowerShell#Remove-Item -Recurse -Force .git
 ask#PowerShell#git push --force origin main
 ask#PowerShell#git reset --hard; git status
 ask#PowerShell#Remove-Item -Recurse -Force ~

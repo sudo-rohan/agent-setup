@@ -37,7 +37,29 @@ guard() {
 while IFS='|' read -r want cmd; do is "$cmd" "$want" "$(guard "$cmd")"; done <<'EOF'
 deny|git commit --no-verify -m x
 deny|git add . && git push --no-verify
+deny|git rebase --no-verify main
+deny|git commit -n -m x
+deny|git commit -anm x
+deny|git commit -m "a message" -n
+deny|git -C "/my repo" commit -n
+deny|git -c core.hooksPath=/dev/null commit -m x
+deny|HUSKY=0 git commit -m x
+deny|git commit -m "don't" && git push --no-verify -m "can't"
 pass|git commit -m "docs: explain --no-verify"
+pass|git commit -m "docs: explain commit -n"
+pass|git commit -m 'say "hi" with -n'
+pass|git commit -am note
+pass|git commit -mn
+pass|git commit -uno -m x
+pass|git commit --amend --no-edit
+pass|git commit -F notes.txt && head -n 5 notes.txt
+pass|git log --grep commit -n 5
+pass|git push -n
+ask|git push origin --delete old
+ask|git push origin :old
+ask|git push --mirror
+pass|git push origin HEAD:main
+ask|git -C "/my repo" push --force
 ask|git push --force origin main
 ask|git push -f
 ask|git -C /x push --force-with-lease
@@ -50,6 +72,33 @@ ask|git clean -fd
 pass|git clean -n
 ask|git checkout -- .
 ask|git restore .
+ask|git restore :/
+ask|git checkout .
+ask|git checkout HEAD .
+ask|git checkout -f main
+ask|git switch --discard-changes main
+pass|git checkout feat/x.y
+pass|git switch main
+ask|git stash drop
+ask|git stash clear
+pass|git stash pop
+pass|git stash list
+ask|git branch -D old
+ask|git branch --delete --force old
+pass|git branch -d merged
+pass|git branch --show-current
+ask|git worktree remove --force ../wt
+pass|git worktree remove ../wt
+ask|git config --unset crew.check
+ask|git config unset crew.check
+ask|git config crew.check true
+ask|git config crew.check "npm test"
+ask|git config --remove-section crew
+ask|git config core.hooksPath /dev/null
+pass|git config crew.check
+pass|git config --get crew.check 2>/dev/null
+pass|git config --get core.hooksPath
+pass|git config user.name x
 pass|git checkout -b new
 pass|git restore .env.example
 ask|rm -rf ~
@@ -58,12 +107,21 @@ ask|rm -rf "$HOME"
 ask|rm -r -f .
 ask|cd x && rm -rf *
 ask|rm --recursive /
+ask|rm -rf .git
+ask|rm -rf /Users/me
+ask|rm -rf /home/me/
+pass|rm -rf /Users/me/app/dist
+pass|rm -rf .github/old
 pass|rm -rf ./dist
 pass|rm -rf /tmp/build
 pass|rm -rf node_modules
 pass|rm file.txt
 pass|npm test
 EOF
+is "a flag on the next line counts" ask "$(guard $'git push \\\n  --force origin main')"
+is "so does a command on the next line" deny "$(guard $'git add .\ngit commit -n -m x')"
+is "a message of several lines can mention flags" pass "$(guard $'git commit -m "Explain hooks\n\nNever use git commit --no-verify here"')"
+is "a new line ends a statement" pass "$(guard $'git commit -F - <<X\nAdd --no-verify to the docs\nX')"
 
 echo "# pre-compact"
 note=$(echo '{"trigger":"auto","custom_instructions":null}' | bash "$hooks/pre-compact.sh"); code=$?
