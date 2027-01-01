@@ -276,6 +276,7 @@ In an earlier test of the same session, three compactions in a row lost no more 
 | Change | Test | Result |
 | --- | --- | --- |
 | A fresh agent reads the spec cold | A spec with four planted problems, 2 runs | All four found both times, plus real ones that were not planted. About 30 seconds and $0.10 |
+| Telling `/crew:onboard` what to do with an `AGENTS.md`, because Claude [stops reading it](https://code.claude.com/docs/en/memory#agents-md) once there is a `CLAUDE.md`, even in subfolders | The skill as it is, in small repos with an `AGENTS.md` at the top, next to a `CLAUDE.md`, or also in a subfolder. 8 runs on Opus and Sonnet | It imported every `AGENTS.md` in all 8, and a new session knew the rules. **Not added** |
 | Extra rules against over-building in `crew:implementer` | Two small tasks with hidden tests, 3 runs each, old rules against new | No difference in tests passed or amount of code. **Removed** |
 
 These are small tests on small samples. They are enough to drop something that does nothing, and not enough to promise a number.
