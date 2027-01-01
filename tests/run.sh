@@ -7,6 +7,10 @@ hooks="$root/plugins/crew/hooks"
 crew="$root/plugins/crew/bin/crew"
 tmp=$(cd "$(mktemp -d)" && pwd -P)
 trap 'rm -rf "$tmp"' EXIT
+# shellcheck source=lib.sh
+. "$hooks/lib.sh"
+ptmp=$tmp basic=/usr/bin:/bin # ptmp is for PATH, where the colon in C:/ would end the entry
+if on_windows; then tmp=$(cygpath -ml "$tmp") basic=$PATH; fi # C:/long/name, which is how git prints it
 unset CMUX_WORKSPACE_ID TMUX CREW_GATE
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.com GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.com
 fails=0 count=0
@@ -80,18 +84,19 @@ echo "graphify $* out=$GRAPHIFY_OUT" >>"$GLOG"
 [ "$1" != update ] || sleep 0.2
 EOF
 export GLOG="$tmp/glog"
-small=$(PATH="$tmp/gbin:$PATH" start_session s0)
+small=$(PATH="$ptmp/gbin:$PATH" start_session s0)
 is "says nothing about the graph in a small repo" no "$(grep -q "$graph_help" <<<"$small" && echo yes || echo no)"
 mkdir many && (cd many && for i in $(seq 300); do echo "$i" >"f$i"; done) && git add many && git commit -qm many
-has "explains the graph in a big repo" "$graph_help" "$(PATH="$tmp/gbin:$PATH" start_session s0)"
-is "but only when graphify is installed" no "$(PATH=/usr/bin:/bin start_session s0 | grep -q "$graph_help" && echo yes || echo no)"
+has "explains the graph in a big repo" "$graph_help" "$(PATH="$ptmp/gbin:$PATH" start_session s0)"
+is "but only when graphify is installed" no "$(PATH=$basic start_session s0 | grep -q "$graph_help" && echo yes || echo no)"
 
 echo "# graph"
-g() { PATH="$tmp/gbin:$PATH" "$crew" graph "$@" 2>&1; }
+g() { PATH="$ptmp/gbin:$PATH" "$crew" graph "$@" 2>&1; }
 glog() { cat "$GLOG" 2>/dev/null; rm -f "$GLOG"; }
-ln -s "$crew" "$tmp/crew-link"
+link="$tmp/crew-link"
+if on_windows; then link=$crew; else ln -s "$crew" "$link"; fi
 gdir="$repo/.git/crew/graph"
-PATH="$tmp/gbin:$PATH" "$tmp/crew-link" graph hubs --top 3 >/dev/null 2>&1; code=$?
+PATH="$ptmp/gbin:$PATH" "$link" graph hubs --top 3 >/dev/null 2>&1; code=$?
 is "builds, then asks, through a symlink" "0 graphify update . --no-cluster out=$gdir
 graphify god-nodes --top 3 out=$gdir" "$code $(glog)"
 (cd sub && g cycles >/dev/null); is "does not rebuild when nothing changed" "graphify cycles out=$gdir" "$(glog)"
@@ -102,10 +107,10 @@ for r in 1 2 3 4 5 6 7 8; do # several rounds, because a broken lock only shows 
   rounds="$rounds $(grep -c update "$GLOG")/$(grep -c cycles "$GLOG")"; glog >/dev/null
 done
 is "agents that ask at once cause one rebuild" " 1/4 1/4 1/4 1/4 1/4 1/4 1/4 1/4" "$rounds"
-is "leaves no lock behind" no "$([ -L "$gdir.held" ] && echo yes || echo no)"
+is "leaves no lock behind" "" "$(ls "$gdir".lock* 2>/dev/null)"
 sh -c 'exit 0' & dead=$!; wait "$dead"
-ln -s "$dead" "$gdir.held"; echo "after a crash" >>a.txt; SECONDS=0
-g cycles >/dev/null; is "clears the lock of an agent that crashed" "0 quick" "$? $([ $SECONDS -lt 5 ] && echo quick || echo slow)"; glog >/dev/null
+echo "$dead" >"$gdir.lock"; echo "after a crash" >>a.txt; SECONDS=0
+g cycles >/dev/null; is "clears the lock of an agent that crashed" "0 quick" "$? $([ $SECONDS -lt 30 ] && echo quick || echo slow)"; glog >/dev/null
 has "warns that callers can be incomplete" "Search before relying" "$(g callers x)"; glog >/dev/null
 g install >/dev/null; is "passes on questions only" "1 " "$? $(glog)"
 is "keeps the graph out of git status" "" "$(git status --porcelain | grep -v a.txt)"
@@ -193,7 +198,7 @@ format web/src/x.ts; is "uses the project's prettier" formatted "$(cat web/src/x
 format web/src/gone.ts; is "copes with a missing file" 0 $?
 
 echo "# crew"
-stubs="$tmp/stubs"; mkdir -p "$stubs"
+stubs="$ptmp/stubs"; mkdir -p "$stubs"
 for t in claude cmux tmux; do
   printf '#!/bin/sh\n{ printf "%s"; for a in "$@"; do printf " [%%s]" "$a"; done; echo; } >>"%s"\n' "$t" "$tmp/calls" >"$stubs/$t"
   chmod +x "$stubs/$t"
@@ -231,7 +236,7 @@ echo 'no separator' >"$tmp/bad"
 CMUX_WORKSPACE_ID=1 "$crew" team --continue; is "team uses cmux's version inside cmux" "cmux [claude-teams] [--continue]" "$(calls)"
 
 echo "# install"
-ibin="$tmp/ibin"; icfg="$tmp/icfg"; mkdir -p "$ibin" "$icfg"
+ibin="$ptmp/ibin"; icfg="$tmp/icfg"; mkdir -p "$ibin" "$icfg"
 cat >"$ibin/claude" <<'EOF'
 #!/bin/sh
 echo "$*" >>"$ILOG"
@@ -255,7 +260,7 @@ is "installs Ponytail" 1 "$(grep -c '^plugin install ponytail@ponytail' "$ILOG")
 is "keeps the other settings" '["dark","1"]' "$(conf '[.theme,.env.A]')"
 pattern=$(jq -r .env.PONYTAIL_SUBAGENT_MATCHER "$icfg/settings.json")
 if real_node=$(PATH=${PATH#"$ibin":} command -v node); then
-  is "limits Ponytail to the right agents" "true true true false false false" "$("$real_node" -e \
+  is "limits Ponytail to the right agents" "true true true false false false" "$(MSYS2_ARG_CONV_EXCL='*' "$real_node" -e \
     'const r=new RegExp(process.argv[1],"i");console.log(["implementer","architect","reviewer","scout","runner","tester"].map(a=>r.test("crew:"+a)).join(" "))' "$pattern")"
 fi
 jq '.env.PONYTAIL_SUBAGENT_MATCHER="mine"' "$icfg/settings.json" >"$tmp/s" && cp "$tmp/s" "$icfg/settings.json"

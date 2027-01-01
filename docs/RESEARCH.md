@@ -301,5 +301,6 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 - Ponytail was not measured with the architect.
 - The benchmarks above predate Opus 5.6 and Sonnet 5.6. The prices are the same, but the scores may differ.
 - `crew` was tested with stand-ins for cmux and tmux, not the real programs. The cmux options were checked against its source code.
+- On Windows, the tests cover the hooks, `crew` and the installer, with stand-ins for Claude Code. A full session, graphify and the browser tester were not tried there.
 - The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.
 - Nobody has measured whether these skills improve results on your projects. `claude plugin eval` can run that comparison, with and without the plugin.

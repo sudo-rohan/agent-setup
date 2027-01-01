@@ -9,6 +9,8 @@ input=$(cat)
 cat "$here/../routing.md"
 
 command -v jq >/dev/null || { echo "crew: jq is missing, so its hooks are off. Install jq." >&2; exit 0; }
+# shellcheck source=lib.sh
+. "$here/lib.sh"
 cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null || exit 0
 top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || exit 0
 
@@ -19,8 +21,6 @@ fi
 
 [ -n "$(git config --get crew.check)" ] || exit 0
 
-# shellcheck source=lib.sh
-. "$here/lib.sh"
 dir=$(state_dir)
 mkdir -p "$dir"
 find "$dir" -type f -mtime +7 -delete 2>/dev/null

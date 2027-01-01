@@ -4,7 +4,7 @@ set -euo pipefail
 
 usage() {
   cat <<'EOF'
-Usage: ./install.sh [options]
+Usage: ./install.sh [options]        (on Windows: install.ps1, with the same options)
 
   --cmux        also install cmux, a terminal for running several agents (macOS)
   --graphify    also install graphify, which maps large codebases for crew graph
@@ -16,6 +16,9 @@ EOF
 }
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+# shellcheck source=lib.sh
+. "$here/plugins/crew/hooks/lib.sh"
+if on_windows; then here=$(cygpath -m "$here"); fi # C:/dir, which claude and Git Bash both understand
 bindir=${CREW_BIN_DIR:-$HOME/.local/bin}
 settings=${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json
 min_claude=2.1.354 # the first version where opus and sonnet mean 5.6
@@ -51,8 +54,26 @@ has_plugin() { claude plugin list --json | jq -e --arg id "$1" 'any(.[]; .id == 
 edit_settings() {
   local new
   [ -s "$settings" ] || { mkdir -p "$(dirname "$settings")"; echo '{}' >"$settings"; }
-  new=$(jq --arg v "$not_for" "$1" "$settings") || { echo "Could not read $settings, so it was not changed." >&2; return 0; }
+  new=$(jq --arg v "$not_for" "$1" <"$settings") || { echo "Could not read $settings, so it was not changed." >&2; return 0; }
   printf '%s\n' "$new" >"$settings"
+}
+
+# Is the crew command in $bindir the one from this folder?
+ours() {
+  if on_windows; then grep -qsF "$here/plugins/crew/bin/crew" "$bindir/crew"
+  else [ "$(readlink "$bindir/crew" 2>/dev/null)" = "$here/plugins/crew/bin/crew" ]; fi
+}
+# Git Bash makes copies instead of links, and PowerShell can't start a bash script. So on
+# Windows, "crew" starts the real one from Git Bash, and "crew.cmd" does it from anywhere else.
+write_launchers() {
+  local bash_exe
+  bash_exe="$(cygpath -w /)"
+  bash_exe="${bash_exe%\\}\\bin\\bash.exe"
+  # cmd misreads accents in a path, and the user's name may have some.
+  [ -z "${LOCALAPPDATA:-}" ] || bash_exe=${bash_exe/#"$LOCALAPPDATA"/%LOCALAPPDATA%}
+  printf '#!/usr/bin/env bash\n# Written by agent-setup\nexec "$BASH" "%s" "$@"\n' "$here/plugins/crew/bin/crew" >"$bindir/crew"
+  chmod +x "$bindir/crew"
+  printf '@"%s" "%%~dp0crew" %%*\r\n' "$bash_exe" >"$bindir/crew.cmd"
 }
 
 if [ -n "$uninstall" ]; then
@@ -62,18 +83,26 @@ if [ -n "$uninstall" ]; then
   if has_plugin ponytail@ponytail && ask "Remove Ponytail too?"; then
     claude plugin uninstall ponytail@ponytail --yes || true
   fi
-  if [ "$(readlink "$bindir/crew" 2>/dev/null)" = "$here/plugins/crew/bin/crew" ]; then rm "$bindir/crew"; fi
+  if ours; then rm -f "$bindir/crew" "$bindir/crew.cmd"; fi
   say "Removed. You can delete $here now. Claude Code, cmux, graphify and Playwright were left alone."
   exit
 fi
 
+if on_windows && ! type -P jq >/dev/null && command -v winget >/dev/null &&
+  ask "jq is not installed. Install it now with winget?"; then
+  winget install --id jqlang.jq -e || true
+  PATH="$PATH:$(cygpath -u "${LOCALAPPDATA:-}")/Microsoft/WinGet/Links" # where winget puts it
+  hash -r
+fi
 for t in git jq; do
-  command -v "$t" >/dev/null || { echo "Install $t first, then run this again." >&2; exit 1; }
+  type -P "$t" >/dev/null || { echo "Install $t first, then run this again." >&2; exit 1; }
 done
 
 if ! command -v claude >/dev/null; then
-  if ask "Claude Code is not installed. Install it now with Anthropic's installer (https://claude.ai/install.sh)?"; then
-    curl -fsSL https://claude.ai/install.sh | bash
+  if on_windows; then script=install.ps1; else script=install.sh; fi
+  if ask "Claude Code is not installed. Install it now with Anthropic's installer (https://claude.ai/$script)?"; then
+    if on_windows; then powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "irm https://claude.ai/install.ps1 | iex"
+    else curl -fsSL https://claude.ai/install.sh | bash; fi
     export PATH="$HOME/.local/bin:$PATH"
   else
     echo "Install Claude Code first: https://code.claude.com/docs/en/setup" >&2
@@ -91,7 +120,7 @@ if old_claude; then
 fi
 
 say "Installing the crew plugin"
-if claude plugin marketplace list --json | jq -e --arg p "$here" 'any(.[]; .name == "agent-setup" and ((.path // .source.path // "") == $p))' >/dev/null; then
+if claude plugin marketplace list --json | jq -e --arg p "$here" 'any(.[]; .name == "agent-setup" and ((.path // .source.path // "" | gsub("\\\\"; "/")) == $p))' >/dev/null; then
   claude plugin marketplace update agent-setup
 else
   claude plugin marketplace add "$here"
@@ -118,12 +147,20 @@ if has_plugin ponytail@ponytail; then edit_settings '.env.PONYTAIL_SUBAGENT_MATC
 
 say "Linking the crew command into $bindir"
 mkdir -p "$bindir"
-if [ -e "$bindir/crew" ] && [ ! -L "$bindir/crew" ]; then
+if [ -e "$bindir/crew" ] && [ ! -L "$bindir/crew" ] && ! grep -qs '^# Written by agent-setup$' "$bindir/crew"; then
   echo "$bindir/crew already exists and is not ours, so it was left alone." >&2
+elif on_windows; then write_launchers
 else
   ln -sf "$here/plugins/crew/bin/crew" "$bindir/crew"
 fi
-case ":$PATH:" in *":$bindir:"*) ;; *) echo "Add this to your shell profile: export PATH=\"$bindir:\$PATH\"" ;; esac
+case ":$PATH:" in
+  *":$bindir:"*) ;;
+  *)
+    if on_windows; then
+      echo "Add crew to your PATH by running this in PowerShell, then open a new window:"
+      echo "  [Environment]::SetEnvironmentVariable('Path', [Environment]::GetEnvironmentVariable('Path', 'User') + ';$(cygpath -w "$bindir")', 'User')"
+    else echo "Add this to your shell profile: export PATH=\"$bindir:\$PATH\""; fi ;;
+esac
 
 if [ -n "$cmux" ]; then
   if [ "$(uname)" != Darwin ]; then echo "cmux is macOS only. crew uses tmux or background sessions here."
@@ -147,7 +184,7 @@ if [ -n "$browser" ]; then
     say "Installing playwright-cli"
     npm install -g @playwright/cli
     # It uses Google Chrome when that is installed, and otherwise needs a browser of its own.
-    [ -d "/Applications/Google Chrome.app" ] || command -v google-chrome >/dev/null || playwright-cli install-browser chromium
+    [ -d "/Applications/Google Chrome.app" ] || [ -e "${PROGRAMFILES:-}/Google/Chrome/Application/chrome.exe" ] || command -v google-chrome >/dev/null || playwright-cli install-browser chromium
   else echo "playwright-cli needs Node.js. Install it from https://nodejs.org, then run this again." >&2; fi
 fi
 

@@ -4,15 +4,26 @@ One command turns Claude Code into a small engineering team: Opus thinks and dri
 
 ## Set it up
 
+**macOS and Linux**
+
 ```bash
 gh repo clone sudo-rohan/agent-setup ~/.agent-setup && ~/.agent-setup/install.sh --cmux --graphify --browser
+```
+
+**Windows**, in PowerShell ([more about Windows](#windows))
+
+```powershell
+git clone https://github.com/sudo-rohan/agent-setup "$HOME\.agent-setup"
+powershell -ExecutionPolicy Bypass -File "$HOME\.agent-setup\install.ps1" --graphify --browser
 ```
 
 Each option can be left out:
 
 - `--cmux` adds the [cmux](https://cmux.com) terminal for running several agents
 - `--graphify` adds [a map of large codebases](#the-code-graph)
-- `--browser` lets [the customer tester](#the-customer-tester) use your app. It needs Node.js If Claude Code is missing, the installer offers to install it. If it is too old for the newest models, the installer updates it. You need `git`, `jq`, [`gh`](https://cli.github.com) and Node.js.
+- `--browser` lets [the customer tester](#the-customer-tester) use your app. It needs Node.js
+
+If Claude Code is missing, the installer offers to install it. If it is too old for the newest models, the installer updates it. You need `git`, `jq`, [`gh`](https://cli.github.com) and Node.js.
 
 Then, in each project:
 
@@ -26,6 +37,8 @@ claude            # new sessions have the crew
 | Update | `git -C ~/.agent-setup pull` |
 | Check | `crew doctor` |
 | Remove | `~/.agent-setup/install.sh --uninstall` |
+
+On Windows, write `$HOME\.agent-setup` for `~/.agent-setup`, and run `install.ps1` the way you did to install.
 
 The installer adds two plugins (this one and [Ponytail](#ponytail)), the `crew` command, and one line in your settings that tells Ponytail which agents to leave alone. It doesn't touch your `CLAUDE.md` or your other settings.
 
@@ -246,11 +259,25 @@ These are separate projects, so nothing here installs them. Add one when you hav
 | [Impeccable](https://github.com/pbakaus/impeccable): `/plugin marketplace add pbakaus/impeccable`, then install it from `/plugin` | You build user interfaces and they look generic | Adds its own hook and goes online for updates and design ideas |
 | [Elephant-Goldfish](https://github.com/google/elephant-goldfish-model): `/plugin marketplace add google/elephant-goldfish-model`, then `/plugin install egm@egm` | A design is big enough to deserve several rounds of review | One review runs about nine agents. `/crew:spec` has the core idea built in |
 
+## Windows
+
+You need [Git for Windows](https://git-scm.com/downloads/win), because the hooks and `crew` are Bash scripts and run in the Git Bash that comes with it. The installer finds it, offers to install `jq`, and makes `crew` work in PowerShell, Command Prompt and Git Bash.
+
+What is different:
+
+- `crew run` and `crew fan` start agents in the background, and `crew ls` lists them. cmux is for macOS, and tmux doesn't come with Git Bash.
+- The quality gate runs your check in Git Bash, even if Claude uses PowerShell for everything else. So `crew.check` has to be a command that works there, as `npm test` does.
+- The guard watches PowerShell commands too, including `Remove-Item -Recurse` on a whole home, drive or working folder.
+- If Claude Code says it can't find Git Bash, [set `CLAUDE_CODE_GIT_BASH_PATH`](https://code.claude.com/docs/en/setup#set-up-on-windows) to your `bash.exe`.
+
+Prefer WSL? Follow the Linux instructions inside it. You also get tmux, and Claude Code's [sandbox](https://code.claude.com/docs/en/sandboxing), which doesn't exist on Windows itself.
+
 ## Change it
 
 Everything is Markdown and short shell scripts in [`plugins/crew`](plugins/crew). To change a model, edit the `model:` line in [`agents/`](plugins/crew/agents). Changes apply to your next session.
 
 ```bash
 bash tests/run.sh                         # test the hooks and the launcher
+bash tests/windows.sh                     # test what is different on Windows, from any system
 claude --plugin-dir ./plugins/crew        # try your edits without installing
 ```

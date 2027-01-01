@@ -1,5 +1,12 @@
 # shellcheck shell=bash
-# Shared by session-start.sh and gate.sh.
+# Shared by the hooks, the crew command and install.sh.
+
+on_windows() { case "$OSTYPE" in msys* | cygwin*) ;; *) return 1 ;; esac; }
+
+# On Windows, jq is a native program. It ends its lines with CRLF unless told not to, and
+# Git Bash rewrites arguments that look like paths. Give it files through stdin, because
+# without that rewriting it can't open a path such as /c/Users.
+if on_windows; then jq() { MSYS2_ARG_CONV_EXCL='*' command jq -b "$@"; }; fi
 
 # A hash of everything that differs from the last commit, plus the commit itself.
 fingerprint() {
