@@ -128,10 +128,10 @@ echo "except: $MSYS2_ARG_CONV_EXCL"
 STUB
 chmod +x "$bin/claude"
 if [ -n "$real" ]; then
-  has "(Git Bash does rewrite a task like this)" ":/" "$("$bin/claude" '/crew:build login' | head -1)"
+  has "(Git Bash does rewrite a task like this)" ":/" "$("$bin/claude" '/simplify the login page' | head -1)"
 fi
-is "a task that starts with / arrives whole" '"/crew:build login; then /crew:ship"
-except: /crew:build login' "$("$plugin/bin/crew" run x '/crew:build login; then /crew:ship')"
+is "a task that starts with / arrives whole" '"/simplify the login page"
+except: /simplify the login page' "$("$plugin/bin/crew" run x '/simplify the login page')"
 
 echo "# install"
 cat >"$bin/claude" <<'STUB'

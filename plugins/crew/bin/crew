@@ -74,7 +74,8 @@ start() {
     (
       cd "$root"
       # Git Bash rewrites arguments that look like paths, so claude would get the task
-      # "/crew:build x" as "C:/Program Files/Git/crew:build x". This exempts the task alone.
+      # "/simplify x" as "C:/Program Files/Git/simplify x". (Not "/crew:build x": the colon
+      # saves it.) This exempts the task alone.
       # "*" would exempt everything, but the agent's own commands would inherit that.
       if on_windows; then export MSYS2_ARG_CONV_EXCL="${task%%;*}"; fi
       claude --bg --name "$name" ${args[@]+"${args[@]}"} "$task"
