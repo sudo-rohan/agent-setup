@@ -18,6 +18,8 @@ let bookings = [], lastId = 0;
 const left = (c) => c.seats - bookings.filter((b) => b.classId === c.id && (!b.cancelled || bug('seats'))).reduce((n, b) => n + b.seats, 0);
 const escape = (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 const euro = (cents) => `€${(cents / 100).toFixed(2)}`;
+const seats = (n) => `${n} ${n === 1 ? 'seat' : 'seats'}`;
+const tooLong = (name, note) => (name.length > 60 ? 'A name can have at most 60 characters.' : note.length > 300 ? 'A note can have at most 300 characters.' : '');
 
 const style = `
 *{box-sizing:border-box} body{font:16px/1.5 system-ui;margin:0;color:#222;background:#fff} header{display:flex;flex-wrap:wrap;gap:16px;align-items:center;padding:12px 16px;background:#234;color:#fff}
@@ -51,17 +53,17 @@ const signIn = (error = '') => page('Sign in', `<form method="post" action="/sig
 const step = (id, name, sign) => (bug('keys') ? `<span class="b plain" id="${id}">${sign}</span>` : `<button type="button" class="plain" id="${id}" aria-label="${name}">${sign}</button>`);
 const classesPage = () => page('Classes', `
 <p>Choose a class. You pay at the studio.</p>
-${classes.map((c) => `<section class="card"><h2>${c.name}</h2><p>${c.when}, ${euro(c.price)} a seat. <span data-left="${c.id}">${left(c)}</span> seats left.</p>
+${classes.map((c) => `<section class="card"><h2>${c.name}</h2><p>${c.when}, ${euro(c.price)} a seat. <span data-left="${c.id}">${left(c)}</span> ${left(c) === 1 ? 'seat' : 'seats'} left.</p>
 <button data-book="${c.id}" aria-label="Book ${c.name}" ${left(c) < 1 ? 'disabled' : ''}>${left(c) < 1 ? 'Full' : 'Book'}</button></section>`).join('')}
 <${bug('escape') ? 'div class="box" hidden' : 'dialog'} id="box" aria-labelledby="what"><form id="form" novalidate><h2 id="what"></h2>
 <div class="row"><span>Seats</span> ${step('less', 'One seat less', '−')} <output id="seats" aria-live="polite">1</output> ${step('more', 'One seat more', '+')} <span>Total: <strong id="total"></strong></span></div>
-<label>Name on the booking <input id="name" maxlength="60"></label><label>Note for the teacher (optional) <textarea id="note" maxlength="300"></textarea></label>
+<label>Name on the booking <input id="name"></label><label>Note for the teacher (optional) <textarea id="note"></textarea></label>
 <p class="error" id="error" role="alert"></p><div class="row"><button id="confirm">Confirm booking</button> ${bug('escape') ? '<span class="b plain" id="close">Close</span>' : '<button type="button" class="plain" id="close">Close</button>'}</div></form></${bug('escape') ? 'div' : 'dialog'}>
 <script>${call}
 const classes = ${JSON.stringify(classes.map((c) => ({ ...c, left: left(c) })))}, $ = (id) => document.getElementById(id), box = $('box');
 let now, seats, busy = false;
 const euro = (cents) => '€' + (cents / 100).toFixed(2);
-const draw = (fewer) => { $('seats').textContent = seats; ${bug('total') ? 'if (!fewer) ' : ''}$('total').textContent = euro(seats * now.price); };
+const draw = (fewer) => { $('error').textContent = ''; $('seats').textContent = seats; ${bug('total') ? 'if (!fewer) ' : ''}$('total').textContent = euro(seats * now.price); };
 const close = () => { ${bug('escape') ? 'box.hidden = true' : 'box.close()'}; };
 for (const b of document.querySelectorAll('[data-book]')) b.onclick = () => {
   now = classes.find((c) => c.id == b.dataset.book); seats = 1;
@@ -69,7 +71,7 @@ for (const b of document.querySelectorAll('[data-book]')) b.onclick = () => {
   ${bug('escape') ? 'box.hidden = false' : 'box.showModal()'};
 };
 $('less').onclick = () => { if (${bug('below') ? 'true' : 'seats > 1'}) { seats--; draw(true); } };
-$('more').onclick = () => { if (seats < now.left) { seats++; draw(); } else $('error').textContent = 'There are only ' + now.left + ' seats left.'; };
+$('more').onclick = () => { if (seats < now.left) { seats++; draw(); } else $('error').textContent = now.left === 1 ? 'There is only 1 seat left.' : 'There are only ' + now.left + ' seats left.'; };
 $('close').onclick = close;
 $('form').onsubmit = async (e) => {
   e.preventDefault();
@@ -91,9 +93,9 @@ const bookingsPage = (booked) => {
   const mine = bookings.filter((b) => !b.cancelled);
   return page('My bookings', `${booked ? '<p class="ok" role="status">Your booking is confirmed.</p>' : ''}
 ${mine.length ? '' : '<p>You have no bookings. <a href="/classes">See the classes</a></p>'}
-${mine.map((b) => { const c = classes.find((k) => k.id === b.classId); return `<section class="card" data-id="${b.id}"><h2>${c.name}</h2><p>${c.when}. ${b.seats} ${b.seats === 1 ? 'seat' : 'seats'} for <strong>${escape(b.name)}</strong>, ${euro(b.seats * c.price)} in all.</p>
-<label>${bug('label') ? '' : 'Note for the teacher '}<textarea maxlength="300">${escape(b.note)}</textarea></label><p class="error" role="alert"></p>
-<div class="row"><button class="save">Save note</button> <button class="plain calendar">Add to calendar</button> <button class="plain cancel" ${bug('label') ? '>' : 'aria-label="Cancel this booking">'}${bug('label') ? '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2l12 12M14 2L2 14" stroke="#234" stroke-width="2"/></svg>' : 'Cancel booking'}</button></div></section>`; }).join('')}
+${mine.map((b) => { const c = classes.find((k) => k.id === b.classId); return `<section class="card" data-id="${b.id}"><h2>${c.name}</h2><p>${c.when}. ${seats(b.seats)} for <strong>${escape(b.name)}</strong>, ${euro(b.seats * c.price)} in all.</p>
+<label>${bug('label') ? '' : 'Note for the teacher '}<textarea>${escape(b.note)}</textarea></label><p class="error" role="alert"></p>
+<div class="row"><button class="save">Save note</button> <button class="plain calendar">Add to calendar</button> <button class="plain cancel">${bug('label') ? '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M2 2l12 12M14 2L2 14" stroke="#234" stroke-width="2"/></svg>' : 'Cancel booking'}</button></div></section>`; }).join('')}
 <script>${call}
 for (const card of document.querySelectorAll('[data-id]')) {
   const id = +card.dataset.id, error = card.querySelector('.error'), text = card.querySelector('textarea');
@@ -126,20 +128,26 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/api/book') {
       const c = classes.find((k) => k.id === data.classId), name = String(data.name).trim().replace(/\s+/g, ' ');
       if (!c || !name || (!bug('below') && !(Number.isInteger(data.seats) && data.seats > 0))) return json(400, { error: 'Please check the booking.' });
-      if (!bug('last') && data.seats > left(c)) return json(409, { error: left(c) < 1 ? 'Sorry, this class is full now.' : `Sorry, there are only ${left(c)} seats left now.` });
+      if (tooLong(name, String(data.note).trim())) return json(400, { error: tooLong(name, String(data.note).trim()) });
+      if (!bug('last') && data.seats > left(c)) return json(409, { error: left(c) < 1 ? 'Sorry, this class is full now.' : `Sorry, there ${left(c) === 1 ? 'is' : 'are'} only ${seats(left(c))} left now.` });
       if (bug('twice')) await new Promise((ok) => setTimeout(ok, 400)); // time enough for a second click
       bookings.push({ id: ++lastId, classId: c.id, seats: data.seats, name: bug('apostrophe') ? name.split("'")[0] : name, note: String(data.note).trim() });
       return json(200, { id: lastId });
     }
     if (!b) return json(404, { error: 'This booking no longer exists.' });
-    if (url.pathname === '/api/note') { if (!bug('note')) b.note = String(data.note).trim(); return json(200, {}); }
+    if (url.pathname === '/api/note') { if (tooLong('', String(data.note).trim())) return json(400, { error: tooLong('', String(data.note).trim()) }); if (!bug('note')) b.note = String(data.note).trim(); return json(200, {}); }
     if (url.pathname === '/api/cancel') { b.cancelled = true; return json(200, {}); }
   }
   if (!signedIn) return url.pathname === '/' ? send(200, signIn()) : go('/');
   if (url.pathname === '/') return go('/classes');
   if (url.pathname === '/classes') return send(200, classesPage());
   if (url.pathname === '/bookings') return send(200, bookingsPage(url.searchParams.has('booked')));
-  if (url.pathname.startsWith('/calendar/')) return send(200, 'BEGIN:VCALENDAR\nVERSION:2.0\nEND:VCALENDAR\n', 'text/calendar');
+  if (url.pathname.startsWith('/calendar/')) {
+    const b = bookings.find((x) => url.pathname === `/calendar/${x.id}.ics`), c = classes.find((k) => k.id === b?.classId);
+    if (!c) return send(404, page('Not found', '<p>This booking does not exist.</p>'));
+    const [day, time] = c.when.split(' '), date = `202702${{ Monday: '01', Tuesday: '02', Friday: '05' }[day]}T${time.replace(':', '')}00`;
+    return send(200, ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Studio//EN', 'BEGIN:VEVENT', `UID:${b.id}@studio.example`, `DTSTAMP:${date}Z`, `DTSTART:${date}`, 'DURATION:PT1H', `SUMMARY:${c.name}`, 'RRULE:FREQ=WEEKLY', 'END:VEVENT', 'END:VCALENDAR', ''].join('\r\n'), 'text/calendar');
+  }
   return send(404, page('Not found', '<p>This page does not exist. <a href="/classes">See the classes</a></p>'));
 });
 server.listen(Number(process.argv[2] ?? 0), '127.0.0.1', () => console.log(`http://127.0.0.1:${server.address().port}/`));

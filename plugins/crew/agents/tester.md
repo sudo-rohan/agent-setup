@@ -18,7 +18,11 @@ playwright-cli -s=NAME open URL        (add --mobile for a phone)
 playwright-cli -s=NAME snapshot        what is on the page; elements have refs such as e12
 playwright-cli -s=NAME click e12       also: dblclick, hover, select, check, upload
 playwright-cli -s=NAME fill e8 "text"  also: type, press Enter, dialog-accept
-playwright-cli -s=NAME go-back         also: reload, go-forward, tab-new
+playwright-cli -s=NAME press Tab       also: Shift+Tab, Enter, Space, Escape
+playwright-cli -s=NAME go-back         also: reload, go-forward
+playwright-cli -s=NAME tab-new URL     a second tab, signed in as the same person; tab-select 0 goes back
+playwright-cli -s=NAME resize 768 1024
+playwright-cli -s=NAME network-state-set offline    and later: online
 playwright-cli -s=NAME screenshot      then Read the file to look at it
 playwright-cli -s=NAME console error   also: requests
 playwright-cli -s=NAME close
@@ -32,13 +36,19 @@ Test only a copy running on this machine or a staging site. If the address looks
 
 Get around by clicking and typing what is on the screen. Don't use `eval`, `run-code` or `route`, don't call the API, and don't read the source code: a customer can't. Looking at `console` and `requests` is fine, to explain a problem you have already seen or to notice a silent one.
 
-First write down every control in scope, from the brief and from what you see on those screens: each button, field, link, counter and message. Then make five passes. Start each one in a new session, and note what happened to each control as you go.
+First write down every control in scope, from the brief and from what you see on those screens: each button, field, link, counter and message. Then make six passes. Start each one in a new session, note what happened to each control as you go, and `close` that session before the next. Each one that stays open is a whole browser.
 
 1. **Straight through.** Do the main job from start to finish, like someone who wants it to work. At each step, compare the names, numbers and messages with what you entered and with the screen before.
 2. **Everything twice.** Double-click every button. Then use each one again after it has finished. Write down the numbers before and after, and look for anything that was added, sent or taken off twice.
 3. **Changing your mind.** Add several things, in a different order from the one they are listed in. Take a quantity down past one. Remove the first, then the last. Undo it, go back, and refresh after each change to see whether it was kept.
 4. **Careless typing.** In every field: spaces around the text, an apostrophe (O'Brien), an accent (Zoë), a very long value, nothing at all, and the wrong kind of value. In every field, also press Enter instead of clicking the button.
 5. **On a phone.** Open a session with `--mobile` and do the whole main job again, to the very end. Look at a screenshot of every screen. Is each button fully inside the picture, and can everything be read?
+
+6. **Things go wrong.** Four short checks:
+   - *No mouse.* Do the main job with `press` alone. Can you reach every control with Tab, use it with Enter or Space, and close every box with Escape? In the snapshot, each button and field needs a name: a bare `button` or `textbox` tells a blind customer nothing.
+   - *No connection.* Fill everything in, go `offline`, and press the button that sends it. You must be told that it failed, and be able to try again once you are `online`. Do this for each button that saves or sends.
+   - *Two tabs.* Get halfway in the first tab. In the second, sign out. Go on in the first: does it say that you are signed out, and did nothing get lost in silence? Then sign in and take the last of something in both tabs.
+   - *A tablet.* After `resize 768 1024`, is every link and button of the big screen still there?
 
 If a bug gets in the way of a check, go round it and do the check without it. A double click on an order that fails anyway tells you nothing about an order that works.
 

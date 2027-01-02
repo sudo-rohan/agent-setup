@@ -22,8 +22,9 @@ echo "# Claude Code $(claude --version)"
 # Get Ponytail once, and let git find that copy each time Claude Code asks GitHub for it.
 git clone -q --bare https://github.com/DietrichGebert/ponytail.git "$tmp/ponytail.git" || { echo "Could not get Ponytail from GitHub" >&2; exit 1; }
 git -C "$tmp/ponytail.git" config uploadpack.allowAnySHA1InWant true
-export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.file://$tmp/ponytail.git.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/DietrichGebert/ponytail.git
-export GIT_CONFIG_KEY_1="url.file://$tmp/ponytail.git.insteadOf" GIT_CONFIG_VALUE_1=git@github.com:DietrichGebert/ponytail.git
+copy="file:///${tmp#/}/ponytail.git" # on Windows, $tmp starts with C:/
+export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="url.$copy.insteadOf" GIT_CONFIG_VALUE_0=https://github.com/DietrichGebert/ponytail.git
+export GIT_CONFIG_KEY_1="url.$copy.insteadOf" GIT_CONFIG_VALUE_1=git@github.com:DietrichGebert/ponytail.git
 
 is() { if [ "$2" = "$3" ]; then echo "ok   $1"; else printf 'FAIL %s\n  expected: %s\n  actual:   %s\n' "$1" "$2" "$3"; fi; }
 mine='{"theme":"dark","env":{"A":"1"}}'

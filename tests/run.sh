@@ -1033,6 +1033,27 @@ if command -v node >/dev/null; then
   has "earlier results are shown by version" "2027-01-02 0.9.0@abc new (opus) 1/2" "$(node "$bench/report.mjs" "$tmp/history" --history b | tr -s ' ')"
 fi
 
+echo "# the tester's numbers"
+bug() { printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$@"; } # setup, app, ok, dollars, seconds, found, others, what, left open
+{ bug old all ok 0.2 200 "twice total" 1 "wording" 3; bug old all ok 0.2 200 "twice" 0 "" 1; bug new all ok 0.4 300 "twice total keys" 0 "" 0
+  bug new none ok 0.2 100 "" 2 "a / b" 0; bug new all ERROR 0 5 "" 0 "" 0; } >"$tmp/tested"
+out=$(bash "$root/tests/browser.sh" report "$tmp/tested" | tr -s ' '); is "the summary works" 0 $?
+has "the average of what was found" "old: 1.5 of 15 bugs on average (1, 2). \$0.20 and 200 s a run. Left 2.0 browsers open" "$out"
+has "reports about the app without bugs, and runs that failed" "Without bugs, 2.0 reports (1 could not run)" "$out"
+has "and each bug by itself" "keys keyboard 1/1 0/2" "$out"
+if command -v node >/dev/null; then
+  for b in none all; do
+    BUGS=$b node "$root/tests/browser/app.mjs" >"$tmp/app.$b" & app=$!
+    for _ in $(seq 50); do [ -s "$tmp/app.$b" ] && break; sleep 0.1; done
+    url=$(head -n 1 "$tmp/app.$b")
+    page=$(curl -fsS -c "$tmp/jar" -b "$tmp/jar" -L -d 'user=mia&password=yoga1234' "${url}sign-in")
+    has "the demo app starts, with bugs: $b" "Morning flow" "$page"
+    code=$(curl -s -o /dev/null -w '%{http_code}' -b "$tmp/jar" -H 'content-type: application/json' -d '{"classId":1,"seats":0,"name":"x","note":""}' "${url}api/book")
+    is "and has them only then: $b" "$([ $b = all ] && echo 200 || echo 400)" "$code"
+    kill "$app"; wait "$app" 2>/dev/null
+  done
+fi
+
 echo "# running it"
 if command -v node >/dev/null && [ -n "$python" ] && ! on_windows; then
   # Stands in for Claude. Solves the task, unless it is told to do something else.
