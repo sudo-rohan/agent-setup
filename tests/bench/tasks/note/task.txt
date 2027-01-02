@@ -1,0 +1,1 @@
+Customers can now add a note to an order, and the address of their own website. Show both on the order page, the website as a link: orderPage(order) in src/page.js. order.note is free text, and order.site is what they typed in the box for their website. Either may be missing. The script of the page needs them too, so put them in window.order.

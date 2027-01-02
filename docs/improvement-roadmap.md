@@ -1,9 +1,81 @@
 # Improvement roadmap
 
-What was done about two improvement plans, and what was left out and why. Written on 2 January 2027.
+What was done about three improvement plans, and what was left out and why. Written on 2 January 2027.
 
+- [Round three](#round-three): reliability and validation, version 0.10.0.
 - [Round two](#round-two): a plan of 18 points for the next phase, version 0.9.0.
 - [Round one](#round-one): the [audit](engineering-audit.md) of the whole setup, version 0.8.0.
+
+# Round three
+
+A plan in eight parts for reliability and validation, version 0.10.0. First the code was held against it, and each suspected problem was reproduced. Then only what was broken, or worth its upkeep, was changed.
+
+**In short:** the installer could lose your original settings, and say that something was removed when it wasn't. Ponytail, which runs code in every session, followed whatever its author pushed last. The guard missed simple detours. The benchmark counted a usage limit as a wrong answer. Those are fixed. No agent or skill was added, and small work starts as fast as before.
+
+## What was really broken
+
+Each was seen to happen before it was fixed, and nearly all have a test that fails on the old code.
+
+| | What happened | Where |
+| --- | --- | --- |
+| 1 | `settings.json.before-crew`, "the file as it was", already held the crew's own entries. Claude Code writes them before the copy was made. Uninstalling then wrote over the copy. Only the real Claude Code shows this: the stand-in in the tests never wrote to the file | `install.sh` |
+| 2 | If Claude Code refused to remove the plugin, the uninstaller still said "Removed. You can delete the folder", from which the plugin was still running | `install.sh` |
+| 3 | If an extra failed, such as npm without the right to write, the installer ended there, without a word about the rest | `install.sh` |
+| 4 | The settings file was emptied and then written. A crash in between leaves half a file | `install.sh` |
+| 5 | Ponytail was installed from its newest commit, and so was each update. playwright-cli was whatever npm had that day | `install.sh` |
+| 6 | `crew fan` stopped at the first agent that couldn't start, and didn't say that the others never did. With a mistake in line 3, lines 1 and 2 were already running | `crew` |
+| 7 | In tmux and cmux, `crew run` said "started" when it wasn't | `crew` |
+| 8 | `crew doctor` could say that an installed plugin is missing, now and then, because of how `pipefail` and `grep -q` work together | `crew` |
+| 9 | The guard let through `bash -c "git commit --no-verify"`, `find . -delete`, `ls \| xargs rm -rf`, `rm -rf "$PWD"`, `rm -rf ~/Documents`, `git restore --source=HEAD~3 .`, `cat ~/.ssh/id_rsa`, and edits to `.git/config` and git's hooks | `guard.sh` |
+| 10 | The reviewer and the other readers were refused `git stash`, but not `sed -i` or `rm` on the same files | `guard.sh` |
+| 11 | In the benchmark, a session that hit a usage limit was a failed task for $0, which makes a setup look both worse and cheaper. One that ran out of budget was wrong code. One that hung was waited for, for ever. And the first setup always went first | `bench.sh` |
+| 12 | `crew:tester` left its browsers open, invisible, for an hour each. After ten runs there were 38 | `tester.md` |
+| 13 | `security.md` called the sandbox "a real wall" and the answer for code that you don't trust. Claude Code's own documentation says that it isn't a security boundary | `docs` |
+
+## The plan, point by point
+
+**Was** says how it was before: in place, partly, or missing. **Upkeep** is what it will cost to keep.
+
+| Point | Was | Now | Upkeep |
+| --- | --- | --- | --- |
+| **1. Benchmark:** median, variance, success, cost per solved task | partly | Done, with the range in which the true rate lies | Small: one script, tested with made-up numbers |
+| Failed and unfinished runs counted apart | missing | Done, each with its reason | Small |
+| Order by lot, pairs compared | missing | Done. Says when a difference could be chance | Small |
+| Independent look at the diffs | missing | `--judge`: blind, and which one comes first is by lot | Small |
+| History | missing | `tests/bench/history.tsv`, and `--history` | None |
+| 40 to 60 tasks, several languages | 15, in JavaScript | **26**, also in Python and Bash. See below | Medium: each has a check and a solution |
+| **2. Security:** what is enforced and what is asked for | in place | Kept up to date, with a table of differences between systems | Small |
+| Readers can't write | partly: git only | Shell commands too. Still a pattern, and [why it can't be more](security.md#only-asked-for) | Medium: about 60 lines of Bash |
+| Sandbox | mentioned | `crew doctor` says whether it is on, and what is missing on Linux. Not switched on for you: it breaks Docker and some other tools, and it is your setting | Small |
+| Indirect commands, secrets | partly | Done, for the ones above. The tests also name what still gets through | Medium |
+| Hostile text in a repo | documented | Measured with a task. No rule was added, because [it wasn't needed](RESEARCH.md#round-three) | None |
+| **3. Installer:** all nine points | partly | Done. `tests/real.sh` tries it with the real Claude Code | Small |
+| **4. Browser tester:** keyboard, names for screen readers, screen sizes, lost connection, sessions, two tabs | missing | One more pass. It finds [14.3 of 15 planted bugs instead of 9.3](RESEARCH.md#a-sixth-pass-for-the-customer-tester), for $0.37 instead of $0.15 | Small. The prompt is 210 words longer, which only the tester pays for |
+| A benchmark for it, with false alarms and cost | the numbers were there, but not the apps | `tests/browser.sh`: a demo app with 15 planted bugs, each proven by a script | Medium: the demo app |
+| Errors in the console, no browser for changes that nobody sees | in place | Left alone | None |
+| **5. Supply chain** | graphify held below 0.10 | One list, exact versions, a commit for Ponytail, `tests/outdated.sh`, and a weekly run in CI | Somebody has to read Ponytail's hooks before it moves |
+| **6. Observability** | the gate only | How often each agent ran, for how long, on which model, what it found, and how many never came back | Small: one hook, 25 lines, that runs only when there is an agent |
+| **7. Compatibility** | three systems, with a stand-in for Claude Code | The real one too, oldest and newest | Small |
+| **8. Recovery** | locks, endless checks | Damaged state, git's own lock, a closed terminal, a killed gate, a session that goes on later, agents that can't start, work left in worktrees | Small |
+
+## Not done, and why
+
+| From the plan | Why not |
+| --- | --- |
+| **40 to 60 benchmark tasks** | The limit isn't the number of tasks but how hard they are: both versions solved all eleven new ones, which were written to be hard. A hundred that all pass say no more than ten. 26 tasks in two setups, three times each, already cost about $65. Add one when real work goes wrong, because that is a task known to be hard |
+| **Tasks in real, large repositories** | This is what is missing most, and what small tasks can't replace. It needs projects to be downloaded at a fixed commit, their tools installed, and $2 to $5 a run. That is a project of its own |
+| **A sandbox around the agents that only read** | A plugin can't give an agent one, and can't do it from a hook without breaking your permission rules. [More](security.md#only-asked-for) |
+| **A rule against hostile text** in every session | It would cost words in each session of every user, and changed nothing that could be measured |
+| **Comparing pictures** before and after (visual regression) | Needs pictures to compare with, from the same machine, and raises an alarm at every intended change. Playwright has it built in for projects that want it: `toHaveScreenshot` in `crew.full` |
+| **Costs, tokens and modes** in `crew stats` | Claude Code has costs by model and agent in `/usage`. Hooks aren't told what something cost, and the mode is only a word in Claude's answer. The benchmark compares modes, and there the cost is known |
+| **A test on a machine that restarts** | The tests kill the gate with SIGKILL, which is the same to it: nothing gets to clean up |
+| **Every supported Claude Code** | The oldest and the newest. In between would be about a hundred versions |
+| **Live agents in CI** | Needs a key in a public repo, and costs money at each push |
+
+## Needs you
+
+- **Secret scanning and push protection are still off** for this public repo, and there is still no licence. Both are from round one.
+- **After the update, run the installer once with `--yes`**, or answer yes, if Ponytail should be held to its version. Until then, it goes on following its newest code.
 
 # Round two
 

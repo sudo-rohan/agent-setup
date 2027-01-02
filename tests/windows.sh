@@ -39,7 +39,14 @@ case "$1 $2" in
   *) printf '%s\n' "$2" ;;
 esac
 STUB
-    chmod +x "$bin/jq" "$bin/cygpath" ;;
+    # Git is a native program, so Git Bash gives it "nul" for /dev/null.
+    cat >"$bin/git" <<STUB
+#!/bin/bash
+a=("\$@")
+for i in "\${!a[@]}"; do [ "\${a[i]}" != /dev/null ] || a[i]=nul; done
+exec "$(command -v git)" "\${a[@]}"
+STUB
+    chmod +x "$bin/jq" "$bin/cygpath" "$bin/git" ;;
 esac
 echo "# $([ -n "$real" ] && echo "on Windows" || echo "pretending to be Windows")"
 
@@ -98,9 +105,17 @@ ask#Bash#rm -rf C:/
 pass#Bash#rm -rf /c/work/app/dist
 EOT
 
-echo "# gate"
 repo="$tmp/my repo"; mkdir -p "$repo" && cd "$repo" && git init -q -b main
 echo one >a.txt && git add . 2>/dev/null && git commit -qm init
+only() { # only <command>: the guard's answer when the reviewer runs it in the repo
+  local d
+  d=$(jq -n --arg d "$repo" --arg c "$1" '{tool_name:"Bash",agent_type:"crew:reviewer",cwd:$d,tool_input:{command:$c}}' | hook PreToolUse "$(cat)" | jq -r '.hookSpecificOutput.permissionDecision')
+  echo "${d:-pass}"
+}
+is "an agent that only reads may throw output away" "pass pass" "$(only 'npm test >/dev/null 2>&1') $(only 'git tag 2>/dev/null')"
+is "but not write a file" deny "$(only 'echo x > a.txt')"
+
+echo "# gate"
 git config crew.check 'echo ran >>"$(git rev-parse --git-dir)/ran"; ! grep -q broken a.txt'
 runs() { wc -l <.git/ran 2>/dev/null | tr -d ' ' || true; }
 cwd=$repo; [ -z "$real" ] || cwd=$(cygpath -w "$repo") # Claude Code sends C:\dir on Windows

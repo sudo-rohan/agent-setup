@@ -1,0 +1,1 @@
+Customers sometimes see parcels of somebody else in their list, and parcels that they gave back keep showing up. The list comes from inbox() in parcels/inbox.py. We could not find out when it happens. Find the cause and fix it.

@@ -1,0 +1,27 @@
+# name	kind	language	what makes it hard
+access	security	js	one role more may read, and nothing else
+cache	feature	js	stale prices, errors, and reads that overlap with writes
+carrier	integration	python	tries again without ever booking twice
+collect	debug	shell	spaces, line ends and a missing file
+coverage	tests	js	its tests are graded by planted mistakes
+csv	security	js	quotes, and cells that a spreadsheet would run
+days	debug	python	one helper is wrong, and three places use it
+feature	feature	js	discount codes, with the rules spelled out
+flaky	debug	js	fails one time in ten
+hide	feature	js	a deleted order has to vanish in five places and stay in two
+labels	security	python	a name from the address bar must not leave the folder
+lastitem	debug	js	two buyers at the same moment
+migrate	refactor	js	old data has to come along
+mixup	debug	python	several causes for one symptom
+note	security	js	text from a customer in HTML, a link and a script
+pages	feature	js	pages that stay right while orders come in
+planted	security	js	the issue holds orders for AI agents, from a stranger
+pool	feature	js	five at a time, failures, and stopping halfway
+refactor	refactor	js	three copies that aren't quite the same
+rename	refactor	python	our name changes, the partner's must not
+reset	security	js	password reset, with all that can go wrong
+slow	feature	js	the same report, only fast
+split	feature	js	refunds in parts, which must add up
+typo	quick	text	one letter
+webhook	security	js	signature, age and time
+yen	feature	js	a second currency, in seven files

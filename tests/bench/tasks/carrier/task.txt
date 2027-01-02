@@ -1,0 +1,7 @@
+The carrier's service has short outages, and then parcels/carrier.py gives up at once. Make status() and book() try again:
+
+- up to 4 tries in all, after an answer of 429 or 5xx, or if there is no connection. Any other answer is final
+- wait 1, 2 and 4 seconds in between, with self.sleep. If the answer has a Retry-After header with a number of seconds, wait that long instead, but at most 30
+- after the last try, raise CarrierError
+
+A booking costs money. The carrier books only once for each Idempotency-Key header, so see to it that trying again never books twice, and that two bookings are never taken for one.

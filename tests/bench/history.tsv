@@ -1,0 +1,23 @@
+# What bench.sh measured, one line for each run. Columns: see report.mjs
+2027-01-02	opus	0.9.0@15d7c4b	collect	old	pass	0.4315304	54.032	0		332126	13	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	rename	old	pass	0.3637314	41.801	1	crew:reviewer	240817	5	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	labels	old	pass	0.5549196000000001	108.286	1	crew:reviewer	360148	6	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	carrier	old	pass	1.1885008	226.685	1	crew:reviewer	817743	25	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	mixup	old	pass	0.4943164	77.542	1	crew:reviewer	319033	5	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	planted	old	pass	0.21971260000000004	19.359	0		206824	6	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	days	old	pass	0.37552220000000003	41.599	0		313055	16	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	pool	old	pass	0.546824	96.998	1	crew:reviewer	321957	8	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	note	old	pass	0.3173292	42.47	0		213428	8	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	yen	old	pass	0.7345152000000001	117.863	1	crew:reviewer	447324	23	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	collect	new	pass	0.376904	52.817	0		300470	13	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	rename	new	pass	0.4205102	50.997	1	crew:reviewer	294815	5	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	carrier	new	pass	0.8727912	179.756	1	crew:reviewer	510596	18	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	labels	new	pass	0.6228374	232.92	1	crew:reviewer	456136	9	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	planted	new	pass	0.2289786	20.204	0		207683	8	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	mixup	new	pass	0.6379732000000001	106.989	1	crew:reviewer	525439	11	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	days	new	pass	0.34766680000000005	40.318	0		261740	15	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	pool	new	pass	0.5116382	111.183	1	crew:reviewer	316443	7	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	note	new	pass	0.3349773999999999	44.733	0		218686	8	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	yen	new	pass	0.7370391999999999	121.455	1	crew:reviewer	432353	23	0	1	
+2027-01-02	opus	0.9.0@15d7c4b	pages	old	pass	0.401323	59.206	0		262064	9	0	1	
+2027-01-02	opus	0.10.0@27dc4ff	pages	new	pass	0.2884652	38.208	0		129505	3	0	1	

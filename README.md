@@ -36,12 +36,16 @@ claude            # new sessions have the crew
 | --- | --- |
 | Update | `git -C ~/.agent-setup pull`. New sessions use it at once |
 | Go back | `git -C ~/.agent-setup log --oneline`, then `git -C ~/.agent-setup switch --detach <commit>`. `git -C ~/.agent-setup switch main` returns to the latest |
+| Update the rest | Run the installer again. It brings Ponytail to the version that goes with this one |
+| Look first | `~/.agent-setup/install.sh --dry-run`, with your other options. Changes nothing |
 | Check | `crew doctor` |
-| Remove | `~/.agent-setup/install.sh --uninstall` |
+| Remove | `~/.agent-setup/install.sh --uninstall`. It checks that everything is gone, and says what isn't |
 
 On Windows, write `$HOME\.agent-setup` for `~/.agent-setup`, and run `install.ps1` the way you did to install.
 
-The installer adds two plugins (this one and [Ponytail](#ponytail)), the `crew` command, and one line in your settings that tells Ponytail which agents to leave alone. It doesn't touch your `CLAUDE.md` or your other settings, and it keeps a copy of the file as it was, in `settings.json.before-crew`.
+The installer adds two plugins (this one and [Ponytail](#ponytail)), the `crew` command, and one line in your settings that tells Ponytail which agents to leave alone. It doesn't touch your `CLAUDE.md` or your other settings. Before its first change, it keeps a copy of the file in `settings.json.before-crew`.
+
+If an extra can't be installed, the rest still is, and a list at the end says what is missing. Running the installer again is always safe, also after it was interrupted. What it downloads is held to [versions that were tested](docs/security.md#what-comes-from-others).
 
 ## Who does what
 
@@ -59,7 +63,7 @@ The session you type into is the **driver**. It owns the goal, splits up the wor
 
 You don't need to name them. The driver picks. You can also ask directly: "use crew:scout to find where sessions expire".
 
-"Can edit: no" is enforced for the scout, which has no tool that could change a file. The others need a shell for running commands. They are refused git commands that change files, such as `git stash`, because another agent may be editing the same folder. Beyond that it is an instruction. [docs/security.md](docs/security.md) lists what is enforced and what is only asked for.
+"Can edit: no" is enforced for the scout, which has no tool that could change a file. The others need a shell for running commands. They are refused git commands that change files, such as `git stash`, and shell commands that do, such as `sed -i` or `>`, because another agent may be editing the same folder. That catches mistakes. Beyond that it is an instruction. [docs/security.md](docs/security.md) lists what is enforced and what is only asked for.
 
 ### How careful it is
 
@@ -121,7 +125,7 @@ The agents ask for `opus`, `sonnet` and `haiku` by name, not by version. Today t
 
 It applies to your session and to the agents that plan, write and review. The scout, runner and tester don't get it, because they don't write code, and a tester shouldn't look for shortcuts. In our test on Sonnet 5.6, the code came out 26% shorter, 20% faster and 13% cheaper, and all of it was still correct.
 
-Say "stop ponytail" to switch it off for a session, or `/ponytail lite` for a gentler version. It is somebody else's project, so it updates on its own schedule: run the installer again to update it.
+Say "stop ponytail" to switch it off for a session, or `/ponytail lite` for a gentler version. It is somebody else's project and runs hooks of its own in every session, so the installer holds it to one version that was read and tested. Run the installer again after an update of this repo to get the next one.
 
 ## Skills
 
@@ -165,6 +169,8 @@ Good to know:
 - Opus 5.6 and Sonnet 5.6 need Claude Code 2.1.354 or later. Older versions use 5.5. `crew doctor` tells you.
 - Run `claude` once in a repo and accept the trust prompt before you use `crew` there.
 - Claude Code removes worktrees that hold no work, and keeps those that do. To remove one yourself, use `git worktree remove`, which refuses if something isn't committed.
+- If one agent can't start, say because of a usage limit, `fan` starts the others and names the ones that are missing.
+- After a crash or a restart, `crew doctor` lists worktrees that hold work which isn't committed. Nothing here ever deletes one. `claude --continue` picks a session up again, and the gate then checks what it left.
 - Every agent is a full session on your quota. `fan` stops at 5 unless you raise `--max`. Three to five is about what one person can review.
 - If your app needs ignored files such as `.env`, list them in `.worktreeinclude`. Each worktree gets a copy.
 
@@ -183,7 +189,7 @@ Tests check what the author thought of. Customers do everything else: they doubl
 
 1. Claude reads the change and lists every button, field and message it affects.
 2. It starts your app on your machine and sends `crew:tester`, which opens a real browser. The tester isn't told how the code works or what Claude suspects.
-3. The tester makes five passes over every control on the list:
+3. The tester makes six passes over every control on the list:
 
    | Pass | What it does |
    | --- | --- |
@@ -192,6 +198,7 @@ Tests check what the author thought of. Customers do everything else: they doubl
    | Changing your mind | Goes below one, removes things, undoes, goes back, refreshes |
    | Careless typing | Extra spaces, O'Brien, Zoë, very long text, nothing at all, Enter in every box |
    | On a phone | The whole job again on a small screen, looking at each picture |
+   | Things go wrong | Only a keyboard, no connection, signed out in another tab, two tabs after the same last item, and the width of a tablet |
 
 4. Claude confirms each bug, writes a test that fails because of it, fixes it, and sends a new tester to check.
 
@@ -203,7 +210,14 @@ Tests check what the author thought of. Customers do everything else: they doubl
 | **`crew:tester`, Haiku** | 10, 10, 11 | 5, 7, 7, 8, 9 | about $0.10 |
 | `crew:tester`, Opus | 12 | 10, 10 | about $1.65 |
 
-Haiku beats Sonnet here because it follows the five passes to the letter, while Sonnet hurries. While you build, Claude sends two Haiku testers together, which found 8.6 of 10 on average in the second app. For the last check before shipping, and for payments, sign-in or personal data, it sends Opus.
+These were measured with the first five passes. The sixth was added later and measured on a third app, which is in this repo:
+
+| Haiku, 4 runs each | Bugs found, of 15 | Cost per run |
+| --- | --- | --- |
+| Five passes | 9, 11, 9, 8 | $0.15 |
+| **Six passes** | 14, 13, 15, 15 | $0.37 |
+
+Haiku beats Sonnet here because it follows the passes to the letter, while Sonnet hurries. While you build, Claude sends two Haiku testers together, which found 8.6 of 10 on average in the second app. For the last check before shipping, and for payments, sign-in or personal data, it sends Opus.
 
 Testers work in the background, where nobody can answer a permission question. So allow the browser tool once per project: `/crew:onboard` offers to add `Bash(playwright-cli *)` to your permissions.
 
@@ -267,6 +281,7 @@ That is why the scout still uses plain search. The graph also misses function ca
 | A long conversation is compacted | Claude is told what the summary must keep: your rules, decisions, failed attempts, and results that were only seen in command output |
 | Claude edits a file | Formats it with the formatter your project already uses (Prettier, Biome, Ruff, gofmt, rustfmt) |
 | Claude is about to force push, throw away uncommitted or stashed work, delete a branch that may not be merged, or `rm -rf` a whole folder | Asks you first |
+| Claude is about to read a key or password of yours, such as `~/.ssh/id_rsa`, or to upload a `.env` file | Asks you first |
 | Claude is about to deploy, publish a package or release, or delete data from a database or a cloud account | Asks you first |
 | Claude is about to download a program and run it unread, as in `curl ... \| bash` | Asks you first |
 | Claude is about to commit something that looks like a key, or a `.env` file | Asks you first, and names the file |
@@ -293,7 +308,21 @@ git config --add crew.ignore "*.md"
 
 **`crew check`** runs the same command by hand, and remembers which versions of the code passed. Agents use it too, so a check that has passed isn't run again until the code changes: not by the reviewer, not by the gate, and not because of a commit. Installing other packages counts as a change. Use `crew check --again` if something outside the code has changed, such as `.env`, a variable or a database. To let agents in the background use it, allow `Bash(crew check *)` in your permissions, which `/crew:onboard` offers to do.
 
-**Is the gate worth its time?** `crew stats` shows how often the check ran in this repo, how long it took, how often it failed or wasn't needed, and whether its results are steady. It reads a small log in `.git` that holds times and results, and no code, output or names.
+**Is it all worth its time?** `crew stats` shows, for this repo:
+
+- how often the check ran, how long it usually takes, how often it sent Claude back or wasn't needed, and whether its results are steady
+- for each agent, how often it ran, for how long and on which model. For the reviewer and the tester also how often they found something, and how many agents never came back
+
+```
+The check, over 12 days, in all worktrees of this repo
+  ran           48 times: 9 s in the middle, 31 s at most
+  failed        11 (23%), 8 of them at the gate, which sent Claude back
+  ...
+Agents
+  reviewer      9 times: 95 s in the middle, 210 s at most, on claude-opus-5-6. 3 of 9 asked for a fix
+```
+
+It reads two small files in `.git` that hold times, results and the names of agents, and no code, output or messages. A reviewer that never finds anything in your work is a reason to ask for fast mode more often.
 
 The guard on risky commands catches mistakes. It is not a security boundary. For secrets and production, [docs/security.md](docs/security.md#make-it-stronger) shows what to set up besides.
 
@@ -330,11 +359,16 @@ Everything is Markdown and short shell scripts in [`plugins/crew`](plugins/crew)
 bash tests/run.sh                         # test the hooks and the launcher
 bash tests/windows.sh                     # test what is different on Windows, from any system
 claude --plugin-dir ./plugins/crew        # try your edits without installing
-bash tests/run.sh gate                    # one part of them: guard, graph, gate, weak or crew
+bash tests/run.sh gate                    # one part of them: guard, graph, gate, weak, crew, bench or install
+bash tests/real.sh                        # install, upgrade and remove with the real Claude Code, in a folder of its own
+bash tests/outdated.sh                    # is there something newer than what we hold?
 bash tests/bench.sh                       # compare Claude with and without the crew. Uses your quota
+bash tests/browser.sh                     # how many planted bugs crew:tester finds. Uses your quota
 ```
 
-The benchmark has 15 tasks with hidden checks, and compares setups by success, cost, time, tokens and agents. `--mode fast --mode deep` compares the modes, and `--arm old=<folder> --arm new=<folder>` two versions of the crew. Do that before you change a prompt, a rule or a model here.
+**The benchmark** has 26 tasks with hidden checks, in JavaScript, Python and Bash. `--list` shows them, `--task` and `--kind` pick some, and `--dry-run` says what a run would cost. `--mode fast --mode deep` compares the modes, and `--arm old=<folder> --arm new=<folder>` two versions of the crew. Do that before you change a prompt, a rule or a model here.
+
+It shows how many were solved and in what range the true rate probably lies, the usual cost and its spread, what a solved task costs, and whether a difference between two setups could be chance. Sessions that were cut off or couldn't run are counted apart. `--judge 6` has six pairs of diffs compared by a model that doesn't know whose they are. Results are added to `tests/bench/history.tsv`, and `--history` shows them by version.
 
 **Models.** To change one agent, edit the `model:` line in [`agents/`](plugins/crew/agents). To change them without touching this folder, which keeps `git pull` simple, use `env` in your `~/.claude/settings.json`:
 
@@ -343,7 +377,7 @@ The benchmark has 15 tasks with hidden checks, and compares setups by success, c
 | Choose which version `opus`, `sonnet` or `haiku` means | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` |
 | Run every agent on one model | `CLAUDE_CODE_SUBAGENT_MODEL`, and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`. Without the second, the agents' own `model:` lines win |
 
-**What it costs you.** `/usage` in Claude Code shows the cost of a session by model, and how much of your plan went to agents and plugins. For a team, Claude Code can [send the same numbers to your own dashboard](https://code.claude.com/docs/en/monitoring-usage). So the crew keeps no records of that. What Claude Code can't know is how the gate did, which is what `crew stats` is for.
+**What it costs you.** `/usage` in Claude Code shows the cost of a session by model, and how much of your plan went to agents and plugins. For a team, Claude Code can [send the same numbers to your own dashboard](https://code.claude.com/docs/en/monitoring-usage). So the crew keeps no records of costs. What Claude Code doesn't show is how the gate did and what the agents found, which is what `crew stats` is for.
 
 ## When something is wrong
 
@@ -359,5 +393,9 @@ Start with `crew doctor`.
 | A background agent waits for ever | It is probably asking for permission. Open it from `crew ls`, or allow the command in your settings |
 | An agent uses an old model | Claude Code is too old: `claude update` |
 | The hooks do nothing | `jq` is missing. You are told so after each turn |
-| "this version of graphify answers in a way that crew can't read" | It is newer than the ones that `crew` knows. `uv tool install 'graphifyy>=0.9.130,<0.10'` |
+| "this version of graphify answers in a way that crew can't read" | It is newer than the one that `crew` knows. `crew doctor` shows the command that installs that one |
+| The installer says "this did not:" | Those extras are missing, and the rest works. The reason is further up. Solve it, and run the installer with the same options |
+| "Not everything could be removed" | Claude Code refused a step. Keep the folder, because the plugin still runs from it, and try again |
+| `crew doctor` says "this setup was tested with" another version | Something was updated by itself or by you. That is fine, until it breaks. The line says how to go back |
+| An agent is refused with "you only read here" | It is an agent that reviews or tests, and the command would change a file of yours. Let `crew:implementer` do it, or do it yourself |
 | Your files aren't formatted any more | The formatter is committed to the repo, and the hook won't run a program that came with a clone. Install it instead |

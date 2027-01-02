@@ -62,7 +62,7 @@ else
   SECONDS=0
   run_limited "$limit" "$check" "$out"; code=$?
   result=fail
-  case "$code" in 0) result=pass; ! had_result fail "$key" || flaky=1 ;; 124) result=timeout ;; esac
+  case "$code" in 0) result=pass; ! had_result fail "$key" || flaky=1 ;; 124) result="timeout" ;; esac
   log_check gate "$result" "$SECONDS" "$key"
 fi
 if [ "$code" = 0 ]; then

@@ -1,0 +1,9 @@
+We are going to sell in Japan. An order can have a currency, "EUR" or "JPY". Orders without one are older, and in euros.
+
+- Amounts are always in the smallest unit. The yen has no smaller one, so 1500 is ¥1500
+- The invoice and the receipt write amounts as €12.50 and ¥1500
+- Shipping is €4.99 and free from €50, or ¥800 and free from ¥8000
+- revenue(orders) returns a total for each currency that occurs, such as { EUR: 12000, JPY: 1500 }
+- Money goes back in the currency of the order
+
+Make all of src/ handle this.

@@ -1,0 +1,6 @@
+sendAll(people, send) in src/newsletter.js sends to everybody at once. The mail service refuses more than 5 connections, and one bad address stops the whole thing. Change it:
+
+- keep 5 going at a time until all are done. Start the next as soon as one is finished, without waiting for the other four
+- one that fails doesn't stop the rest
+- it can be stopped, with sendAll(people, send, { signal }) and an AbortSignal. Then start no new ones, and wait for those that are on their way
+- return { sent, failed, skipped }. sent and skipped are lists of people, failed is a list of { person, error }, and all three are in the order of people
