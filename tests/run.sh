@@ -674,6 +674,7 @@ rm .git/up; has "also when it passed first" "flaky" "$(chk --again)"
 is "after that, the pass doesn't count any more" 1 "$(chk >/dev/null; echo $?)"
 out=$("$crew" stats)
 has "stats counts the runs" "ran           " "$out"
+has "and how often Claude was sent back" "at the gate, which sent Claude back" "$out"
 has "and what was unsteady" "unsteady      1 " "$out"
 has "and what was not needed" "not needed    " "$out"
 is "the log holds no code, commands or names" "" "$(cut -f1-5 .git/crew/log | grep -vE '^[0-9]+	(gate|check)	(pass|fail|timeout|reused)	[0-9]+	[0-9a-f]{40}$')"
@@ -685,7 +686,31 @@ if ! on_windows && [ "$(id -u)" != 0 ]; then
   chk --again >/dev/null 2>&1; is "crew check works where it can't write its memory" 0 $?; chmod 700 .git/crew; rm .git/up
 fi
 rm -rf .git/crew; "$crew" stats >/dev/null 2>&1; is "stats says so when there is nothing" 1 $?
-git config --unset crew.check
+mkdir -p .git/crew; for t in 9 1 200 3 2; do printf '1767300000\tgate\tpass\t%s\tk%s\n' $t $t; done >.git/crew/log; echo 'half a li' >>.git/crew/log
+has "one slow run doesn't hide what is usual, and a broken line is skipped" "ran           5 times: 3 s in the middle, 200 s at most" "$("$crew" stats)"
+
+echo "# after a crash"
+rm -rf .git/crew; git config crew.check '[ ! -e .git/down ]'
+printf '\0\0rubbish\n' >"$tmp/rubbish"; mkdir -p .git/crew; for f in checked log agents r1.passed r1.tries r1.told r1.weak; do cp "$tmp/rubbish" ".git/crew/$f"; done
+echo after >>a.txt; gate r1 false; is "the gate works with damaged files of its own" 0 $?
+touch .git/down; echo down >>a.txt; gate r1 false; is "and still stops a failure" 2 $?; rm .git/down
+chk >/dev/null; is "so does crew check" 0 $?
+"$crew" stats >/dev/null; is "and stats" 0 $?
+touch .git/index.lock; echo locked >>a.txt; gate r1 false; is "a lock that git left behind doesn't blind it" 0 $?
+was=$(fingerprint); echo locked >>a.txt; is "or hide an edit" no "$([ "$was" = "$(fingerprint)" ] && echo yes || echo no)"; rm .git/index.lock
+if ! on_windows; then
+  git config crew.check 'echo $$ >.git/pid; sleep 30'; echo kill >>a.txt; rm -f .git/pid
+  jq -n --arg c "$repo" '{cwd:$c,session_id:"r2"}' >"$tmp/in"
+  for how in HUP KILL; do # the terminal is closed, and the worst case
+    bash "$hooks/gate.sh" <"$tmp/in" 2>/dev/null & hook=$!
+    for _ in $(seq 50); do [ -s .git/pid ] && break; sleep 0.1; done
+    kill -$how "$hook"; wait "$hook" 2>/dev/null; sleep 0.3
+    [ "$how" != HUP ] || is "closing the terminal stops the check" no "$(kill -0 "$(cat .git/pid)" 2>/dev/null && echo yes || echo no)"
+    kill "$(cat .git/pid)" 2>/dev/null; rm -f .git/pid
+  done
+  git config crew.check false; gate r2 false; is "a check that was cut off never counts as passed" 2 $?
+fi
+git config --unset crew.check; git checkout -q a.txt
 
 fi
 if [ "$part" = weak ]; then # -----------------------------------------------------------------
@@ -875,8 +900,83 @@ mkdir -p .claude/worktrees/fix
 has "says so when an agent will carry on in an old worktree" "carries on in it" "$(TMUX=1 "$crew" run fix "do it" 2>&1)"; calls >/dev/null
 rm -rf .claude; echo 'no separator' >"$tmp/bad"
 "$crew" fan "$tmp/bad" >/dev/null 2>&1; is "fan rejects a bad file" "1 " "$? $(calls)"
+printf 'one: a\n!!!: b\n' >"$tmp/half"; "$crew" fan "$tmp/half" >/dev/null 2>&1; is "a mistake further down starts none" "1 " "$? $(calls)"
+printf 'one: a\ntwo:  \n' >"$tmp/half"; "$crew" fan "$tmp/half" >/dev/null 2>&1; is "nor does a task without text" "1 " "$? $(calls)"
+# The second one can't start, as when a usage limit is reached.
+mkdir "$tmp/limit"; printf '#!/bin/sh\ncase "$*" in *" two "*) exit 1 ;; esac\nexec "%s/claude" "$@"\n' "$tmp/stubs" >"$tmp/limit/claude"; chmod +x "$tmp/limit/claude"
+printf 'one: a\ntwo: b\nthree: c\n' >"$tmp/three"
+out=$(PATH="$ptmp/limit:$PATH" "$crew" fan "$tmp/three" 2>&1); is "if one can't start, the others do" "1 claude [--bg] [--name] [one] [a]
+claude [--bg] [--name] [three] [c]" "$? $(calls)"
+has "and you hear which one" "1 of 3 did not start: two" "$out"
+printf '#!/bin/sh\nexit 1\n' >"$tmp/limit/tmux"; chmod +x "$tmp/limit/tmux"
+out=$(TMUX=1 PATH="$ptmp/limit:$PATH" "$crew" run fix "do it" 2>&1); is "doesn't say that it started something when tmux refused" "1 " "$? $out"
 (cd "$tmp" && "$crew" run x y >/dev/null 2>&1); is "refuses to run outside a repo" 1 $?
 CMUX_WORKSPACE_ID=1 "$crew" team --continue; is "team uses cmux's version inside cmux" "cmux [claude-teams] [--continue]" "$(calls)"
+
+echo "# agents"
+rm -rf .git/crew
+ran() { # ran <event> <agent> <id> [last message]
+  jq -n --arg c "${at:-$repo}" --arg e "$1" --arg a "crew:$2" --arg i "$3" --arg m "${4:-}" \
+    '{cwd:$c,hook_event_name:$e,agent_type:$a,agent_id:$i,model:"claude-opus-5-6",last_assistant_message:$m}' | bash "$hooks/agents.sh"
+}
+ran SubagentStart reviewer a1; ran SubagentStop reviewer a1 $'The goal was met.\n\nsecret words\n\n**FIX FIRST**: `add.js:1` subtracts.'
+ran SubagentStart reviewer a2; ran SubagentStop reviewer a2 $'No bugs.\n\nSHIP'
+ran SubagentStart tester a3; ran SubagentStop tester a3 $'# NOT READY: paying twice charges twice\n\nREADY otherwise'
+ran SubagentStart runner a4; ran SubagentStop runner a4 'PASS, exit code 0, 12 tests'
+ran SubagentStart scout a5; ran SubagentStop scout a5 'src/a.js:3'
+ran SubagentStart implementer a6
+is "notes which agents ran and what they found" "start reviewer -
+end reviewer fix
+start reviewer -
+end reviewer ship
+start tester -
+end tester fix
+start runner -
+end runner ship
+start scout -
+end scout -
+start implementer -" "$(cut -f2,3,6 .git/crew/agents | tr '\t' ' ')"
+is "and nothing of what they said" "" "$(grep -vE '^[0-9]+	(start|end)	[a-z]+	a[0-9]	claude-opus-5-6	(-|fix|ship)$' .git/crew/agents)"
+out=$("$crew" stats)
+has "stats counts them without a check in the repo" "reviewer      2 times: " "$out"
+has "with what they found" "1 of 2 asked for a fix" "$out"
+has "and the one that never came back" "1 never reported back" "$out"
+at="$tmp" ran SubagentStart scout a7; is "outside a repo, nothing is written" "0 no" "$? $([ -e "$tmp/crew" ] && echo yes || echo no)"
+echo "not json" | bash "$hooks/agents.sh" 2>/dev/null; is "and it never gets in the way" 0 $?
+touch -t 202601010000 .git/crew/agents; git config crew.check true; start_session old >/dev/null
+is "the weekly cleanup keeps it" yes "$([ -s .git/crew/agents ] && echo yes || echo no)"; git config --unset crew.check
+is "only the crew's own agents start the hook" "^crew: ^crew:" "$(jq -r '[.hooks.SubagentStart[0].matcher, .hooks.SubagentStop[0].matcher] | join(" ")' <"$hooks/hooks.json")"
+rm -rf .git/crew
+
+echo "# doctor"
+mkdir "$tmp/doc"; cat >"$tmp/doc/claude" <<'EOF'
+#!/bin/sh
+case "$*" in
+  --version) echo "2.1.400 (Claude Code)" ;;
+  "plugin list --json") printf '[{"id":"crew@agent-setup","version":"9.9.9","enabled":true},{"id":"ponytail@ponytail","version":"%s","enabled":%s}]\n' "$DPONY" "$DON" ;;
+esac
+EOF
+printf '#!/bin/sh\necho "graphify 7.7.7"\n' >"$tmp/doc/graphify"; chmod +x "$tmp/doc/claude" "$tmp/doc/graphify"
+doc() { CLAUDE_CONFIG_DIR="$tmp/doc" PATH="$ptmp/doc:$PATH" "$crew" doctor 2>&1; }
+# shellcheck source=../versions.sh
+. "$root/plugins/crew/versions.sh"
+export DPONY="$ponytail_version" DON=true
+out=$(doc); is "doctor is content" 0 $?
+has "shows the crew's version" "ok       crew plugin 9.9.9" "$out"
+has "and that Ponytail is the one that was tested" "ok       ponytail plugin $DPONY" "$out"
+has "says when something else is there" "graphify 7.7.7: this setup was tested with" "$out"
+DPONY=1.0.0; has "also for Ponytail" "ponytail plugin 1.0.0: this setup was tested with" "$(doc)"
+DON=false; has "a plugin that is switched off is missing" "missing  ponytail plugin" "$(doc)"; DON=true
+if ! on_windows && { [ "$(uname)" = Darwin ] || { command -v bwrap && command -v socat; } >/dev/null; }; then
+  has "says that the sandbox is off" "sandbox is off" "$(doc)"
+  echo '{"sandbox":{"enabled":true}}' >"$tmp/doc/settings.json"; has "or on" "sandbox is on" "$(doc)"
+  mkdir -p .claude; echo '{"sandbox":{"enabled":false}}' >.claude/settings.local.json; has "this repo's own setting wins" "sandbox is off" "$(doc)"; rm -rf .claude
+fi
+git worktree add -q "$tmp/clean" -b clean 2>/dev/null; git worktree add -q "$tmp/left behind" -b left 2>/dev/null; echo unsaved >"$tmp/left behind/new.txt"
+out=$(doc); has "finds work that an agent left behind" "left behind" "$out"
+is "but doesn't mention a worktree without any" no "$(grep -q "$tmp/clean" <<<"$out" && echo yes || echo no)"
+is "and removes nothing" unsaved "$(cat "$tmp/left behind/new.txt")"
+git worktree remove --force "$tmp/left behind"; git worktree remove "$tmp/clean"
 
 fi
 if [ "$part" = bench ]; then # ----------------------------------------------------------------

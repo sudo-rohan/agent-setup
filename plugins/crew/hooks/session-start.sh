@@ -27,7 +27,7 @@ full=$(git config --get crew.full) &&
 
 dir=$(state_dir)
 mkdir -p "$dir"
-find "$dir" -type f -mtime +7 ! -name log -delete 2>/dev/null
+find "$dir" -type f -mtime +7 ! -name log ! -name agents -delete 2>/dev/null
 passed="$dir/$(jq -r '.session_id' <<<"$input").passed"
 [ -f "$passed" ] || { fingerprint >"$passed"; git rev-parse -q --verify HEAD >"${passed%.passed}.base"; }
 exit 0

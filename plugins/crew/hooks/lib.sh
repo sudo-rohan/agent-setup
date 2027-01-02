@@ -195,7 +195,9 @@ remember_pass() {
 
 # One line for each run of the check, for crew stats: when, who ran it, what came out, how many
 # seconds it took, and the key. No code, no output and no names. Shared by all worktrees.
-log_file() { printf '%s/crew/log' "$(cd "$(git rev-parse --git-common-dir)" && pwd)"; }
+shared_dir() { printf '%s/crew' "$(cd "$(git rev-parse --git-common-dir)" && pwd)"; }
+log_file() { printf '%s/log' "$(shared_dir)"; }
+agents_file() { printf '%s/agents' "$(shared_dir)"; } # written by agents.sh
 log_check() {
   local f
   f=$(log_file)

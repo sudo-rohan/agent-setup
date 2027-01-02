@@ -12,7 +12,7 @@ crew: run several Claude Code agents at once, each in its own git worktree
   crew ls                    see and manage background agents
   crew check [--again]       run this repo's check, unless this exact code already passed it
              [--full]        the longer one in crew.full, for before a pull request
-  crew stats                 how often the check ran here, failed, and was not needed
+  crew stats                 how the check and the agents did in this repo
   crew graph <question>      ask about the shape of the whole codebase (needs graphify)
   crew team [claude args]    one session whose agents talk to each other (experimental)
   crew doctor                check this machine and repo
@@ -34,6 +34,8 @@ while [ -L "$self" ]; do
 done
 # shellcheck source=../hooks/lib.sh
 . "$(dirname "$self")/../hooks/lib.sh"
+# shellcheck source=../versions.sh
+. "$(dirname "$self")/../versions.sh"
 
 installer=install.sh
 if on_windows; then installer=install.ps1; fi
@@ -105,12 +107,12 @@ start() {
   case "$where" in
     cmux) cmux new-workspace --name "$name" --cwd "$root" --command "bash $(printf %q "$script")" ;;
     tmux) tmux new-window -d -n "$name" -c "$root" "bash $(printf %q "$script")" ;;
-  esac
+  esac || return
   echo "started $name in $where"
 }
 
 fan() {
-  local file=$1 line name task names=() tasks=() i
+  local file=$1 line name task names=() tasks=() failed=() i
   [ -r "$file" ] || die "can't read $file"
   while IFS= read -r line || [ -n "$line" ]; do
     line=${line%$'\r'}
@@ -118,6 +120,9 @@ fan() {
     case "$line" in *:*) ;; *) die "each line needs \"name: task\", but found: $line" ;; esac
     name=${line%%:*}
     task=${line#*:}
+    # Before the first one starts, so that a mistake further down doesn't leave half of them running.
+    [ -n "$(short "$name")" ] || die "\"$name\" is not a usable name"
+    [ -n "${task//[[:space:]]/}" ] || die "\"$name\" has no task"
     names+=("$name")
     tasks+=("${task#"${task%%[![:space:]]*}"}")
   done <"$file"
@@ -127,28 +132,55 @@ fan() {
   [ -z "$name" ] || die "$file has more than one task called $name. Give each a name of its own"
   [ "${#names[@]}" -le "$max" ] ||
     die "$file has ${#names[@]} tasks, and the limit is $max. Each one is a full session that uses your quota. Raise it with --max ${#names[@]}"
-  for ((i = 0; i < ${#names[@]}; i++)); do start "${names[$i]}" "${tasks[$i]}"; done
+  for ((i = 0; i < ${#names[@]}; i++)); do start "${names[$i]}" "${tasks[$i]}" || failed+=("$(short "${names[$i]}")"); done
+  if [ "${#failed[@]}" -gt 0 ]; then
+    echo "crew: ${#failed[@]} of ${#names[@]} did not start: ${failed[*]}" >&2
+    echo "The others did. To try again, leave only these in $file, or a second agent starts on the same task." >&2
+    exit 1
+  fi
   [ -n "$dry" ] || [ "$where" != bg ] || echo "See them with: crew ls"
 }
 
-# Is the gate worth its time here? Claude Code's /usage has the cost of models and agents.
+# Are the gate and the agents worth their time here? Claude Code's /usage has what they cost.
 stats() {
   in_repo
-  [ -s "$(log_file)" ] || die "nothing to show yet: the check hasn't run in this repo"
-  awk -F'\t' '
+  [ -s "$(log_file)" ] || [ -s "$(agents_file)" ] || die "nothing to show yet: neither the check nor an agent has run in this repo"
+  # The middle one says more than the average, which one slow run pulls up.
+  local sorting='
+    function sorted(s, a,  n, i, j, t) { n = split(s, a, " "); for (i = 2; i <= n; i++) { t = a[i] + 0; for (j = i - 1; j > 0 && a[j] + 0 > t; j--) a[j + 1] = a[j]; a[j + 1] = t } return n }
+    function spread(s,  a, n) { n = sorted(s, a); return n ? sprintf("%d s in the middle, %d s at most", n % 2 ? a[(n + 1) / 2] : (a[n / 2] + a[n / 2 + 1]) / 2 + 0.5, a[n]) : "" }'
+  [ ! -s "$(log_file)" ] || awk -F'\t' "$sorting"'
+    NF != 5 { next }
     { n[$3]++; if (!first || $1 < first) first = $1; last = $1 }
-    $3 != "reused" { runs++; time += $4; if ($4 > most) most = $4; seen[$5] = seen[$5] " " $3 }
+    $3 == "fail" && $2 == "gate" { back++ }
+    $3 != "reused" { runs++; time += $4; all = all " " $4; seen[$5] = seen[$5] " " $3 }
     function share(x) { return runs ? int(100 * x / runs + 0.5) "%" : "0%" }
     END {
       mean = runs ? time / runs : 0
-      printf "Over %d days, in all worktrees of this repo\n", (last - first) / 86400 + 1
-      printf "  ran           %d times, %d s on average, %d s at most\n", runs, mean + 0.5, most
-      printf "  failed        %d (%s)\n", n["fail"], share(n["fail"])
+      printf "The check, over %d days, in all worktrees of this repo\n", (last - first) / 86400 + 1
+      printf "  ran           %d times%s\n", runs, (runs ? ": " spread(all) : "")
+      printf "  failed        %d (%s), %d of them at the gate, which sent Claude back\n", n["fail"], share(n["fail"]), back
       printf "  never ended   %d\n", n["timeout"]
       printf "  not needed    %d times, because the same code had passed: about %d min saved\n", n["reused"], n["reused"] * mean / 60 + 0.5
       for (k in seen) if (seen[k] ~ /pass/ && seen[k] ~ /fail/) unsteady++
       if (unsteady) printf "  unsteady      %d versions of the code both passed and failed: look for a flaky test\n", unsteady
     }' "$(log_file)"
+  [ ! -s "$(agents_file)" ] || awk -F'\t' "$sorting"'
+    NF != 6 { next }
+    $2 == "start" { if ($4 in began) lost[$3]++; began[$4] = $1; who[$4] = $3; next }
+    { runs[$3]++; if ($4 in began) { time[$3] = time[$3] " " $1 - began[$4]; delete began[$4] }
+      if (index(model[$3], $5) == 0) model[$3] = (model[$3] ? model[$3] ", " : "") $5
+      if ($6 != "-") said[$3]++; if ($6 == "fix") fix[$3]++ }
+    END {
+      print "Agents"
+      word["reviewer"] = "asked for a fix"; word["tester"] = "found something"; word["runner"] = "reported a failure"
+      m = split("scout runner implementer architect reviewer tester", order, " ")
+      for (i = 1; i <= m; i++) { a = order[i]; if (!runs[a]) continue
+        printf "  %-13s %d times%s%s%s\n", a, runs[a], (time[a] ? ": " spread(time[a]) : ""), ((model[a] && model[a] != "-") ? ", on " model[a] : ""), ((said[a] && word[a]) ? ". " (fix[a] + 0) " of " said[a] " " word[a] : "") }
+      for (k in began) open++
+      for (a in lost) open += lost[a]
+      if (open) printf "  %d never reported back: stopped, crashed or still working\n", open
+    }' "$(agents_file)"
 }
 
 unsteady="It had the other result on this exact code before. So it is flaky, or something outside the code changed. Find out which before you rely on it."
@@ -281,27 +313,54 @@ graph() {
   case "$q" in callers | chain) echo "(The graph misses calls made in tests and top-level code. Search before relying on this being complete.)" ;; esac
 }
 
+# Is the sandbox switched on? The first of these files that says something decides.
+sandboxed() {
+  local f v
+  for f in .claude/settings.local.json .claude/settings.json "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"; do
+    [ -r "$f" ] || continue
+    v=$(jq -r '.sandbox.enabled | if . == null then "" else . end' <"$f" 2>/dev/null) || continue
+    [ -z "$v" ] || { [ "$v" = true ]; return; }
+  done
+  return 1
+}
+
 doctor() {
-  local bad=0 check v
+  local bad=0 check v plugins='' wt held='' main
   ok() { echo "  ok       $*"; }
   miss() { echo "  missing  $*"; bad=1; }
   opt() { echo "  optional $*"; }
+  # tested <name> <version here> <version that was tested> <how to get that one>
+  tested() { if [ "$2" = "$3" ]; then ok "$1 $2"; else opt "$1 ${2:-of an unknown version}: this setup was tested with $3. If something breaks: $4"; fi; }
   echo "Machine"
   if command -v claude >/dev/null; then
     v=$(claude --version 2>/dev/null | cut -d' ' -f1)
     ok "claude $v"
-    # 2.1.354 is the first version where opus and sonnet mean 5.6.
-    [ "$(printf '%s\n' 2.1.354 "$v" | sort -V | head -1)" = 2.1.354 ] ||
-      miss "Claude Code 2.1.354 or later, for Opus 5.6 and Sonnet 5.6. Run: claude update"
+    [ "$(printf '%s\n' "$min_claude" "$v" | sort -V | head -1)" = "$min_claude" ] ||
+      miss "Claude Code $min_claude or later, for Opus 5.6 and Sonnet 5.6. Run: claude update"
+    plugins=$(claude plugin list --json 2>/dev/null || true)
   else miss "claude: https://code.claude.com/docs"; fi
-  if command -v jq >/dev/null; then ok "jq"; else miss "jq: the hooks need it"; fi
-  if claude plugin list 2>/dev/null | grep -q 'crew@agent-setup'; then ok "crew plugin"; else miss "crew plugin: run $installer"; fi
-  if claude plugin list 2>/dev/null | grep -q 'ponytail@ponytail'; then ok "ponytail plugin"; else miss "ponytail plugin: run $installer"; fi
+  if command -v jq >/dev/null; then
+    ok "jq"
+    # has <plugin>: its version, if it is there and switched on
+    has() { jq -r --arg id "$1" '[.[] | select(.id == $id and .enabled != false)][0] // empty | .version // "?"' <<<"$plugins" 2>/dev/null || true; }
+    v=$(has crew@agent-setup)
+    if [ -n "$v" ]; then ok "crew plugin $v"; else miss "crew plugin: run $installer"; fi
+    v=$(has ponytail@ponytail)
+    if [ -n "$v" ]; then tested "ponytail plugin" "$v" "$ponytail_version" "$installer --yes"; else miss "ponytail plugin: run $installer"; fi
+  else miss "jq: without it, the quality gate, the guard and the formatter are off"; fi
   if command -v gh >/dev/null; then ok "gh"; else opt "gh: /crew:ship uses it to open pull requests"; fi
   if command -v cmux >/dev/null || [ -d /Applications/cmux.app ]; then ok "cmux"
   elif [ "$(uname)" = Darwin ]; then opt "cmux: brew install --cask cmux"; fi
-  if command -v graphify >/dev/null; then ok "graphify"; else opt "graphify: $installer --graphify, for crew graph"; fi
-  if command -v playwright-cli >/dev/null; then ok "playwright-cli"; else opt "playwright-cli: $installer --browser, so crew:tester can use your app"; fi
+  if command -v graphify >/dev/null; then
+    tested graphify "$(graphify --version 2>/dev/null | tr -d '\r' | sed 's/.* //')" "$graphify_version" "uv tool install --exclude-newer $graphify_day graphifyy==$graphify_version"
+  else opt "graphify: $installer --graphify, for crew graph"; fi
+  if command -v playwright-cli >/dev/null; then
+    tested playwright-cli "$(playwright-cli --version 2>/dev/null | tr -d '\r' | sed 's/.* //')" "$playwright_version" "npm install -g @playwright/cli@$playwright_version"
+  else opt "playwright-cli: $installer --browser, so crew:tester can use your app"; fi
+  if on_windows; then opt "sandbox: Claude Code has none on Windows. In WSL2 it does"
+  elif [ "$(uname)" = Linux ] && ! { command -v bwrap && command -v socat; } >/dev/null; then opt "bubblewrap and socat: Claude Code's sandbox needs both"
+  elif sandboxed; then ok "sandbox is on"
+  else opt "sandbox is off: /sandbox in Claude limits what a shell command can change"; fi
   if git rev-parse --show-toplevel >/dev/null 2>&1; then
     echo "This repo"
     check=$(git config --get crew.check || true)
@@ -309,6 +368,13 @@ doctor() {
     check=$(git config --get crew.full || true)
     [ -z "$check" ] || ok "full check: $check"
     if git check-ignore -q .claude/worktrees/x; then ok ".claude/worktrees is ignored"; else opt "add .claude/worktrees/ to .gitignore"; fi
+    # What an agent left behind when it was stopped, or the machine went down. Nothing here removes it.
+    main=$(git worktree list --porcelain | sed -n '1s/^worktree //p')
+    while IFS= read -r wt; do
+      [ "$wt" != "$main" ] && [ -n "$(git -C "$wt" status --porcelain 2>/dev/null | head -n 1)" ] && held="$held
+             $wt"
+    done < <(git worktree list --porcelain | sed -n 's/^worktree //p')
+    [ -z "$held" ] || opt "work that isn't committed, in:$held"
   fi
   return "$bad"
 }
