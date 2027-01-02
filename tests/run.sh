@@ -133,6 +133,10 @@ ask|npx wrangler deploy
 pass|npx wrangler dev
 ask|firebase deploy --only hosting
 ask|npm publish --access public
+ask|pnpm -r publish
+ask|npm --workspace shop publish
+ask|yarn workspace shop publish
+pass|npm -w shop run publish
 pass|npm publish --dry-run
 pass|npm run publish-docs
 ask|(cd pkg && cargo publish)
@@ -170,6 +174,15 @@ deny|crew:reviewer|git -C /x checkout main -- src
 deny|crew:architect|git apply fix.patch
 deny|crew:runner|git commit -am x
 deny|crew:tester|git restore src/a.js
+deny|crew:reviewer|git stash list; git stash
+deny|crew:reviewer|git stash show -p && git checkout HEAD~1 -- src
+deny|crew:reviewer|git branch -f main HEAD~1
+deny|crew:reviewer|git update-ref refs/heads/main HEAD~1
+deny|crew:reviewer|git read-tree -u --reset HEAD~1
+deny|crew:reviewer|git tag v1
+pass|crew:reviewer|git tag --list
+pass|crew:reviewer|git branch -a --contains HEAD
+pass|crew:reviewer|git worktree remove /tmp/old
 pass|crew:reviewer|git diff main...HEAD
 pass|crew:reviewer|git show HEAD~1:src/a.js
 pass|crew:reviewer|git stash list
@@ -190,6 +203,11 @@ has "asks before a commit that adds a key" "ask crew:" "$(commit 'git commit -am
 has "names the file" "a.txt" "$(commit 'git commit -am x')"
 is "but doesn't repeat the key" no "$(commit 'git commit -am x' | grep -q "$key" && echo yes || echo no)"
 is "other git commands don't look" "" "$(commit 'git status')"
+has "follows git -C" "a.txt" "$(repo=$tmp && commit 'git -C "my repo" commit -am x')"
+has "and cd" "a.txt" "$(repo=$tmp && commit "cd 'my repo' && git commit -am x")"
+echo '* -diff' >"$tmp/attributes"; git config core.attributesFile "$tmp/attributes"
+has "the user's attributes don't hide it" "a.txt" "$(commit 'git commit -am x')"
+git config --unset core.attributesFile
 git commit -qam key; echo "no key here" >a.txt
 is "taking a key out is fine" "" "$(commit 'git commit -am x')"
 git reset -q --hard HEAD~1
@@ -198,7 +216,12 @@ has "sees a new file that is being added" "new key.pem" "$(commit 'git add . && 
 is "but not one that is left out" "" "$(commit 'git commit -m x')"
 rm "new key.pem"; echo A=1 >.env; echo A= >.env.example
 has "asks before .env is committed" ".env" "$(commit 'git add -A; git commit -m x')"
-rm .env; is "an example is fine" "" "$(commit 'git add -A; git commit -m x')"
+mv .env .env.production.local; has "or a file like it" ".env.production.local" "$(commit 'git add -A; git commit -m x')"
+rm .env.production.local; echo "k = $key" >keys.local; echo keys.local >.git/info/exclude
+is "an ignored file is left out" "" "$(commit 'git add . && git commit -m x')"
+has "unless it is forced in" "keys.local" "$(commit 'git add -f keys.local && git commit -m x')"
+rm keys.local .git/info/exclude
+is "an example is fine" "" "$(commit 'git add -A; git commit -m x')"
 rm .env.example
 mkdir "$tmp/first" && (cd "$tmp/first" && git init -q && echo A=1 >.env && echo "k = $key" >k.txt && git add .)
 has "looks at a repo's first commit too" ".env, k.txt" "$(repo="$tmp/first" && commit 'git commit -m x')"
@@ -408,6 +431,32 @@ printf 'it("one", f);\n' >test/m.test.js; printf 'it("two", f);\ntest.each([1])(
 is "so is moving some to a new file" "" "$(weak)"
 git add . ; is "added to git or not" "" "$(weak)"
 git reset -q --hard
+printf 'it("one", f);\n' >test/m.test.js; printf 'it("new", f);\nit("newer", f);\n' >test/n.test.js
+is "a new test elsewhere doesn't make up for a removed one" 'removed: test/m.test.js: it("two", f);;removed: test/m.test.js: test.each([1])("three", f);;' "$(weak)"
+rm test/n.test.js; git checkout -q .; mv test/test_m.py test/test_n.py
+is "moving a file without telling git is fine" "" "$(weak)"
+printf 'def test_one():\n  assert f(1)\n' >test/test_n.py
+is "but not if a test is lost on the way" "removed: test/test_m.py: def test_two():;" "$(weak)"
+git reset -q --hard; git clean -qfd test; printf '#!/bin/sh\necho check\n' >test/all.sh; git add . && git commit -qm sh; mv test/all.sh "test/[all] of it.sh"
+is "nor is it for tests in a language it doesn't know" "" "$(weak)"
+git reset -q --hard HEAD~1; git clean -qfd test
+mkdir -p src Shop.Tests
+printf 'fn f() {}\n\n#[test]\nfn adds() {\n}\n\n#[test]\nfn moves() {\n}\n' >src/lib.rs
+printf '[Fact]\npublic void Adds() {\n}\n\n[Fact]\npublic void Moves() {\n}\n' >Shop.Tests/CartTests.cs
+mkdir -p spec && printf 'it "adds" do\nend\nit "moves" do\nend\n' >spec/m_spec.rb
+printf '@Test\n@DisplayName("adds")\nvoid adds() {\n}\n@Test void moves() {\n}\n' >test/MTest.java
+git add . && git commit -qm more
+printf 'it "adds" do\nend\n' >spec/m_spec.rb
+is "in Ruby" 'removed: spec/m_spec.rb: it "moves" do;' "$(weak)"
+git checkout -q .; printf '@Test void moves() {\n}\n' >test/MTest.java
+is "in Java" "removed: test/MTest.java: void adds() {;" "$(weak)"
+git checkout -q .; printf '@Test\n@DisplayName("adds")\nvoid adds() {\n}\n' >test/MTest.java
+is "with the mark on the same line too" "removed: test/MTest.java: @Test void moves() {;" "$(weak)"
+git checkout -q .; printf 'fn f() {}\n\n#[test]\nfn adds() {\n}\n' >src/lib.rs
+is "sees a test that is gone in Rust" "removed: src/lib.rs: fn moves() {;" "$(weak)"
+git checkout -q .; printf '[Fact]\npublic void Moves() {\n}\n' >Shop.Tests/CartTests.cs
+is "and in C#" "removed: Shop.Tests/CartTests.cs: public void Adds() {;" "$(weak)"
+git reset -q --hard HEAD~1
 while IFS= read -r line; do
   printf '%s\n' "$line" >>test/m.test.js
   has "notices $line" "$line" "$(weak)"; git checkout -q test/m.test.js
@@ -437,6 +486,8 @@ if ! on_windows; then
   format web/src/x.ts; is "not even behind a link" raw "$(cat web/src/x.ts)"
   git reset -q --hard HEAD~1
 fi
+GIT_TEST_ASSUME_DIFFERENT_OWNER=1 format web/src/x.ts
+is "nor when git can't tell" raw "$(cat web/src/x.ts)"
 git reset -q --hard HEAD~1
 
 echo "# crew"

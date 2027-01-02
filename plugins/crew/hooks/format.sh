@@ -21,10 +21,11 @@ nearest() {
 }
 
 # Was this program installed here? If git tracks anything next to it, it came with the clone, and
-# a clone must not be able to run code just because Claude edits a file.
+# a clone must not be able to run code just because Claude edits a file. If git can't tell, no.
 installed() {
-  local at
-  at=$(cd "$(dirname "$1")" 2>/dev/null && pwd -P) && [ -x "$1" ] && [ -z "$(git -C "$at" ls-files 2>/dev/null | head -n 1)" ]
+  local at tracked
+  [ -x "$1" ] && at=$(cd "$(dirname "$1")" && pwd -P) || return 1
+  if tracked=$(git -C "$at" ls-files 2>/dev/null); then [ -z "$tracked" ]; else ! nearest .git >/dev/null; fi
 }
 
 case "$file" in

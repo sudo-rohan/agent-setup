@@ -30,13 +30,18 @@ for skip in "$git +(commit|push|merge|pull|rebase|am)[^;&|]* --no-verify" \
   [[ $unquoted =~ $skip ]] && decide deny "crew: don't skip git hooks. Fix what the hook reports instead."
 done
 
+# The command without its quoted text, one statement per line.
+parts=$(tr ';&|' '\n' <<<"$unquoted")
+
 # These agents share the folder with agents that are editing it, so a "git stash" to look at the
 # old version would take away somebody's work.
 case "$(jq -r '.agent_type // ""' <<<"$input")" in
   crew:architect | crew:reviewer | crew:runner | crew:scout | crew:tester)
-    [[ $unquoted =~ $git\ +(add|am|apply|checkout|cherry-pick|clean|commit|merge|mv|pull|push|rebase|reset|restore|revert|rm|stash|switch)$end ]] &&
-      ! [[ $unquoted =~ $git\ +stash\ +(list|show) ]] &&
-      decide deny "crew: you only read here, and others may be editing this folder. To see another version, use git show <commit>:<path>, or git worktree add with a new folder outside this one." ;;
+    writes="$git +(add|am|apply|checkout|checkout-index|cherry-pick|clean|commit|merge|mv|pull|push|read-tree|rebase|reset|restore|revert|rm|stash|switch|update-ref|branch +(-[a-zA-Z]*[dDfmMcC]|--(delete|force|move|copy))|tag +(-[adfsmFu]|[^ -])[^ ]*)$end"
+    while IFS= read -r part; do
+      [[ $part =~ $writes ]] && ! [[ $part =~ $git\ +stash\ +(list|show)$end ]] &&
+        decide deny "crew: you only read here, and others may be editing this folder. To see another version, use git show <commit>:<path>, or git worktree add with a new folder outside this one."
+    done <<<"$parts" ;;
 esac
 
 has "$git +push[^;&|]* (--force|-[a-zA-Z]*f|\+[^ ])" &&
@@ -63,11 +68,11 @@ has "$git +(filter-branch|filter-repo|reflog +(expire|delete)|update-ref +-d)" &
 
 # What reaches other people or a database can't be taken back with git. A dry run is fine.
 start='(^|[;&|(]) *([A-Za-z_]+=[^ ]* +)*((npx|bunx|pnpm|yarn|bundle|poetry|uv|sudo|exec|dlx|run|python3?|-y|--yes) +)*([^ ;&|]*/)?'
-real="${start}((terraform|tofu|pulumi|cdk)( [^;&|]*)? (apply|destroy|up|deploy)|kubectl( [^;&|]*)? (delete|apply|replace|patch|scale|drain)|helm( [^;&|]*)? (install|upgrade|uninstall|delete|rollback)|(vercel|netlify)( [^;&|]*)? --prod(uction)?|(wrangler|fly|flyctl|firebase|serverless|sls|eb)( [^;&|]*)? deploy|(npm|pnpm|yarn|bun|cargo) +publish|gem +push|(twine|flit) +(upload|publish)|gh +release +(create|delete)|gh +repo +delete)$end"
+real="${start}((terraform|tofu|pulumi|cdk)( [^;&|]*)? (apply|destroy|up|deploy)|kubectl( [^;&|]*)? (delete|apply|replace|patch|scale|drain)|helm( [^;&|]*)? (install|upgrade|uninstall|delete|rollback)|(vercel|netlify)( [^;&|]*)? --prod(uction)?|(wrangler|fly|flyctl|firebase|serverless|sls|eb)( [^;&|]*)? deploy|(npm|pnpm|yarn|bun|cargo)( +(-[^ ;&|]+|workspace)( +[^ ;&|-][^ ;&|]*)?)* +publish|gem +push|(twine|flit) +(upload|publish)|gh +release +(create|delete)|gh +repo +delete)$end"
 while IFS= read -r part; do
   [[ $part == *--dry-run* ]] || ! [[ $part =~ $real ]] ||
     decide ask "crew: this deploys, publishes or deletes something outside this computer."
-done < <(tr ';&|' '\n' <<<"$unquoted")
+done <<<"$parts"
 
 shopt -s nocasematch # SQL is written both ways
 db='(^|[^a-z0-9_.-])'
@@ -76,11 +81,27 @@ db='(^|[^a-z0-9_.-])'
   decide ask "crew: this deletes data from a database. Say which one it is."
 shopt -u nocasematch
 
-# A key that has been committed has to be replaced, even if the commit is undone. So look first.
-if [[ $unquoted =~ $git\ +commit$end ]] && cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null; then
-  new='' # files that "git add" in the same command may bring in
-  if [[ $unquoted =~ $git\ +add$end ]]; then new=1; fi
-  found=$(secrets "$new" | head -n 5 | paste -sd ',' - | sed 's/,/, /g')
+# A key that has been committed has to be replaced, even if the commit is undone. So look first, in
+# the folder that the command goes to.
+if [[ $unquoted =~ $git\ +commit$end ]]; then
+  go() { # go <folder, maybe quoted>
+    local d=${1//[\"\']/}
+    case "$d" in '~' | '~/'*) d=$HOME${d#\~} ;; esac
+    cd "$d" 2>/dev/null
+  }
+  word="(\"[^\"]*\"|'[^']*'|[^ ;&|]+)"
+  cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null || exit 0
+  if [[ $cmd =~ ^\ *cd\ +$word\ *[\;\&] ]]; then go "${BASH_REMATCH[1]}"; fi
+  if [[ $cmd =~ git(\.exe)?\ +-C\ +$word\ +([^\;\&\|]*\ )?commit$end ]]; then go "${BASH_REMATCH[2]}"; fi
+  look=() # files that "git add" in the same command may bring in, and ignored ones that it forces in
+  if [[ $unquoted =~ $git\ +add$end ]]; then look=(1); fi
+  if [[ $cmd =~ $git\ +add\ ([^\;\&\|]*) ]]; then
+    added=${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}
+    if [[ " $added " =~ \ (-f|--force)\  ]]; then
+      for w in ${added//[\"\']/}; do case "$w" in -*) ;; *) look+=("$w") ;; esac; done
+    fi
+  fi
+  found=$(secrets ${look[@]+"${look[@]}"} | head -n 5 | paste -sd ',' - | sed 's/,/, /g')
   [ -z "$found" ] || decide ask "crew: this commit may hold a secret, in: $found. If it is real, take it out and keep it in a file that git ignores."
 fi
 

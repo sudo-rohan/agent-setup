@@ -21,7 +21,7 @@ A sentence in a prompt is not a security control. This page says which protectio
 | `rm -rf` on a home, root, drive or working folder | Asks you |
 | Deploys and releases: `terraform apply`, `kubectl delete`, `vercel --prod`, `npm publish`, `gh release create` and the like. A `--dry-run` is fine | Asks you |
 | Deleting data: `DROP TABLE` or `TRUNCATE` through a database client, `prisma migrate reset`, `db:drop`, `dropdb` | Asks you |
-| A commit that adds something that looks like a key, or a `.env` file. It names the file and never shows the value | Asks you |
+| A commit that adds something that looks like a key, or a `.env` file. It names the file and never shows the value. It knows the usual formats, such as AWS, GitHub, Stripe and private keys, not every password | Asks you |
 | Changing the quality gate or git's hooks | Asks you |
 | Skipping git hooks with `--no-verify` and the like | Refused |
 | The architect, reviewer, runner or tester using git to change files, commit or push | Refused |

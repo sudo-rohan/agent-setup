@@ -301,6 +301,7 @@ The question was whether the driver matches its care to the risk. `routing.md` d
 
 - **What changed:** a small change to a permission is now always reviewed. Small tasks stayed as cheap as they were.
 - **What didn't:** the code was right every time, before and after, and also without the plugin at all ($0.22 for each of the two sensitive tasks). The review led to another edit in 2 of 7 runs, and never fixed something that the hidden checks would have caught. These tasks are too easy to show what a review is worth.
+- **On harder work, one case:** the change that added the modes, about 300 lines of Bash in the hooks, passed its 268 tests. `crew:reviewer` then found ten problems in it, five of them blocking, for $2.10.
 - The trap in the third task is that the rule for reading an order also decides who may refund it. Opus saw it in every run.
 
 **Left out after the same runs:** instructions for performance work. Asked to speed up a report, with a wrong hint about the cause, Claude measured first, rejected the hint, fixed the real cause and gave the times before and after, in 2 runs of 2.
