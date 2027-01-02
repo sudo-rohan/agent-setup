@@ -2,11 +2,11 @@
 # Tests the hooks and the crew launcher. Needs git and jq. Starts no agents:
 # claude, cmux and tmux are replaced by stubs that record their arguments.
 #
-#   bash tests/run.sh           everything, in five parts that run at the same time
-#   bash tests/run.sh gate      one part: guard, graph, gate, weak or crew
+#   bash tests/run.sh           everything, in parts that run at the same time
+#   bash tests/run.sh gate      one part: guard, graph, gate, weak, crew, bench or install
 set -uo pipefail
 if [ $# -eq 0 ]; then
-  parts="guard graph gate weak crew" logs=$(mktemp -d)
+  parts="guard graph gate weak crew bench install" logs=$(mktemp -d)
   trap 'rm -rf "$logs"' EXIT
   for p in $parts; do { bash "${BASH_SOURCE[0]}" "$p" >"$logs/$p" 2>&1; echo $? >"$logs/$p.code"; } & done
   wait
@@ -19,7 +19,7 @@ if [ $# -eq 0 ]; then
   exit
 fi
 part=$1
-case "$part" in guard | graph | gate | weak | crew) ;; *) echo "no part called $part" >&2; exit 1 ;; esac
+case "$part" in guard | graph | gate | weak | crew | bench | install) ;; *) echo "no part called $part" >&2; exit 1 ;; esac
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 hooks="$root/plugins/crew/hooks"
 crew="$root/plugins/crew/bin/crew"
@@ -536,7 +536,7 @@ echo "# the full check, unsteady results and stats"
 rm -rf .git/crew .git/ran .git/fullran
 git config crew.check 'echo ran >>"$(git rev-parse --git-dir)/ran"'
 chk --full >/dev/null; is "without a full check, --full runs the usual one" "0 1" "$? $(runs)"
-is "and a session isn't told about it" no "$(start_session f1 | grep -q -- --full && echo yes || echo no)"
+is "and a session isn't told about it" no "$(grep -q -- --full <<<"$(start_session f1)" && echo yes || echo no)"
 git config crew.full 'echo ran >>"$(git rev-parse --git-dir)/fullran"'
 chk --full >/dev/null; chk --full >/dev/null; is "with one, runs that, once" "1 1" "$(runs) $(grep -c . .git/fullran)"
 has "and a session is told" "crew check --full" "$(start_session f2)"
@@ -756,6 +756,9 @@ rm -rf .claude; echo 'no separator' >"$tmp/bad"
 (cd "$tmp" && "$crew" run x y >/dev/null 2>&1); is "refuses to run outside a repo" 1 $?
 CMUX_WORKSPACE_ID=1 "$crew" team --continue; is "team uses cmux's version inside cmux" "cmux [claude-teams] [--continue]" "$(calls)"
 
+fi
+if [ "$part" = bench ]; then # ----------------------------------------------------------------
+
 echo "# bench"
 if command -v node >/dev/null; then
   # Each task is open when it starts, passes its own tests, and is passed by its solution.
@@ -781,56 +784,135 @@ if command -v node >/dev/null; then
   done
 fi
 
+fi
+if [ "$part" = install ]; then # --------------------------------------------------------------
+
 echo "# install"
 ibin="$ptmp/ibin"; icfg="$tmp/icfg"; mkdir -p "$ibin" "$icfg"
+# Keeps what it is told in the settings file, as the real one does. tests/real.sh tries the real one.
 cat >"$ibin/claude" <<'EOF'
-#!/bin/sh
+#!/bin/bash
 echo "$*" >>"$ILOG"
+s="$CLAUDE_CONFIG_DIR/settings.json"
+conf() { [ -s "$s" ] || echo '{}' >"$s"; new=$(jq "$@" <"$s" 2>/dev/null) && printf '%s\n' "$new" >"$s"; }
+show() { [ ! -s "$s" ] && echo '[]' || jq "$1" <"$s" 2>/dev/null || echo '[]'; }
 case "$*" in
   --version) echo "$(cat "$IVER") (Claude Code)" ;;
   update) [ -n "$ISTUCK" ] || echo 2.1.400 >"$IVER" ;;
-  "plugin list --json") if [ -f "$IPONY" ]; then echo '[{"id":"ponytail@ponytail","scope":"user"}]'; else echo '[]'; fi ;;
-  "plugin list") echo "crew@agent-setup ponytail@ponytail" ;;
-  "plugin marketplace list --json") echo '[]' ;;
-  "plugin install crew@agent-setup") [ -z "$ICREW" ] || exit 1 ;;
-  "plugin install ponytail@ponytail"*) [ -z "$IFAIL" ] || exit 1; touch "$IPONY" ;;
-  "plugin uninstall ponytail"*) rm -f "$IPONY" ;;
+  "plugin list --json") [ -z "$ILIST" ] || exit 1; show '[(.enabledPlugins // {} | keys[]) | {id: ., scope: "user", version: "5.4.0"}]' ;;
+  "plugin marketplace list --json") show '[(.extraKnownMarketplaces // {} | to_entries[]) | {name: .key} + .value.source]' ;;
+  "plugin marketplace add DietrichGebert/"*)
+    [ -z "$IFAIL" ] || exit 1
+    case "$4" in *@*) ref=${4#*@} ;; *) ref='' ;; esac
+    [ ! -s "$s" ] || jq -e --arg r "$ref" '.extraKnownMarketplaces.ponytail | . == null or .source.ref == $r' <"$s" >/dev/null || exit 1
+    conf --arg r "$ref" '.extraKnownMarketplaces.ponytail.source = {source: "github", repo: "DietrichGebert/ponytail", ref: $r}' ;;
+  "plugin marketplace add "*) conf --arg p "$4" '.extraKnownMarketplaces["agent-setup"].source = {source: "directory", path: $p}' ;;
+  "plugin marketplace update "*) [ -z "$IUPDATE" ] || exit 1 ;;
+  "plugin marketplace remove "*) [ -z "$IKEEP" ] || exit 1; conf --arg n "$4" 'del(.extraKnownMarketplaces[$n])' ;;
+  "plugin install crew@agent-setup") [ -z "$ICREW" ] || exit 1; conf '.enabledPlugins["crew@agent-setup"] = true' ;;
+  "plugin install ponytail@ponytail"*) [ -z "$IFAIL" ] || exit 1; conf '.enabledPlugins["ponytail@ponytail"] = true' ;;
+  "plugin uninstall "*) [ -z "$IKEEP" ] || exit 1; conf --arg n "$3" 'del(.enabledPlugins[$n])' ;;
 esac
 EOF
 printf '#!/bin/sh\n' >"$ibin/node"; chmod +x "$ibin/claude" "$ibin/node"
-export ILOG="$tmp/ilog" IVER="$tmp/iver" IPONY="$tmp/ipony" ISTUCK='' IFAIL='' ICREW=''
-inst() { rm -f "$ILOG"; CLAUDE_CONFIG_DIR="$icfg" CREW_BIN_DIR="$tmp/iout" PATH="$ibin:$PATH" "$root/install.sh" "$@" </dev/null 2>&1; }
-conf() { jq -c "$1" "$icfg/settings.json"; }
-echo 2.1.400 >"$IVER"; echo '{"theme":"dark","env":{"A":"1"}}' >"$icfg/settings.json"
-inst >/dev/null; is "leaves a new enough Claude Code alone" 0 "$(grep -c '^update$' "$ILOG")"
-is "installs Ponytail" 1 "$(grep -c '^plugin install ponytail@ponytail' "$ILOG")"
-is "and a copy of them as they were" '{"theme":"dark","env":{"A":"1"}}' "$(cat "$icfg/settings.json.before-crew")"
+export ILOG="$tmp/ilog" IVER="$tmp/iver" ISTUCK='' IFAIL='' ICREW='' IKEEP='' IUPDATE='' ILIST=''
+iout="$tmp/iout"
+inst() { rm -f "$ILOG"; CLAUDE_CONFIG_DIR="$icfg" CREW_BIN_DIR="$iout" PATH="$ibin:$PATH" "$root/install.sh" "$@" </dev/null 2>&1; }
+conf() { jq -c "$1" <"$icfg/settings.json"; }
+asked() { grep -c -- "$1" "$ILOG"; }
+# shellcheck source=../versions.sh
+. "$root/plugins/crew/versions.sh"
+mine='{"theme":"dark","env":{"A":"1"}}'
+fresh() { rm -rf "$iout" "$icfg"/settings.json*; printf '%s\n' "${1:-$mine}" >"$icfg/settings.json"; }
+echo 2.1.400 >"$IVER"
+
+fresh; out=$(inst --dry-run --browser); is "a dry run ends well" 0 $?
+is "and changes nothing" "$mine settings.json no" "$(cat "$icfg/settings.json") $(cd "$icfg" && echo settings*) $([ -e "$iout" ] && echo yes || echo no)"
+is "nor asks Claude Code to" "" "$(grep -vE '^(--version|plugin (marketplace )?list --json)$' "$ILOG")"
+has "but says what it would do" "would run: claude plugin install crew@agent-setup" "$out"
+has "to the settings too" "would change $icfg/settings.json" "$out"
+
+inst >/dev/null; is "leaves a new enough Claude Code alone" 0 "$(asked '^update$')"
+is "installs Ponytail" 1 "$(asked '^plugin install ponytail@ponytail')"
+is "held to the commit in versions.sh" "\"$ponytail_commit\"" "$(conf .extraKnownMarketplaces.ponytail.source.ref)"
+is "keeps a copy of the settings as they were" "$mine" "$(cat "$icfg/settings.json.before-crew")"
 is "keeps the other settings" '["dark","1"]' "$(conf '[.theme,.env.A]')"
-pattern=$(jq -r .env.PONYTAIL_SUBAGENT_MATCHER "$icfg/settings.json")
+pattern=$(jq -r .env.PONYTAIL_SUBAGENT_MATCHER <"$icfg/settings.json")
 if real_node=$(PATH=${PATH#"$ibin":} command -v node); then
   is "limits Ponytail to the right agents" "true true true false false false" "$(MSYS2_ARG_CONV_EXCL='*' "$real_node" -e \
     'const r=new RegExp(process.argv[1],"i");console.log(["implementer","architect","reviewer","scout","runner","tester"].map(a=>r.test("crew:"+a)).join(" "))' "$pattern")"
 fi
-jq '.env.PONYTAIL_SUBAGENT_MATCHER="mine"' "$icfg/settings.json" >"$tmp/s" && cp "$tmp/s" "$icfg/settings.json"
-jq -c . "$icfg/settings.json" >"$tmp/s" && cp "$tmp/s" "$icfg/settings.json"; rm "$icfg/settings.json.before-crew"
-inst >/dev/null; is "installing again doesn't touch the settings" "$(cat "$tmp/s") no" "$(cat "$icfg/settings.json") $([ -e "$icfg/settings.json.before-crew" ] && echo yes || echo no)"
-is "updates Ponytail when it is there" 1 "$(grep -c '^plugin update ponytail' "$ILOG")"
-is "respects a pattern you chose" '"mine"' "$(conf .env.PONYTAIL_SUBAGENT_MATCHER)"
+cp "$icfg/settings.json" "$tmp/s"
+inst >/dev/null; is "installing again changes nothing in the settings" "$(cat "$tmp/s")" "$(cat "$icfg/settings.json")"
+is "or in the copy" "$mine" "$(cat "$icfg/settings.json.before-crew")"
+is "updates Ponytail when it is there" 1 "$(asked '^plugin update ponytail')"
+jq -c '.env.PONYTAIL_SUBAGENT_MATCHER="mine"' <"$tmp/s" >"$icfg/settings.json"; cp "$icfg/settings.json" "$tmp/s"
+inst >/dev/null; is "respects a pattern you chose, and the layout of the file" "$(cat "$tmp/s")" "$(cat "$icfg/settings.json")"
+IUPDATE=1; out=$(inst); is "an update that fails doesn't stop the rest" 0 $?; IUPDATE=''
+has "and is listed at the end" "this did not:" "$out"
+
+echo "# a Claude Code that is too old"
 echo 2.1.348 >"$IVER"
-inst >/dev/null; is "updates a Claude Code that is too old for 5.6" 1 "$(grep -c '^update$' "$ILOG")"
+inst >/dev/null; is "updates it" 1 "$(asked '^update$')"
 echo 2.1.348 >"$IVER"
 ISTUCK=1; has "says so when the update did not work" "still older than" "$(inst)"; ISTUCK=''; echo 2.1.400 >"$IVER"
-rm -f "$IPONY"; IFAIL=1; out=$(inst); is "carries on when Ponytail can't be installed" 0 $?; IFAIL=''
-has "and says so" "could not be installed" "$out"
-cp "$icfg/settings.json" "$tmp/s"; ICREW=1; out=$(inst); is "stops when the crew itself can't be installed" 1 $?; ICREW=''
+
+echo "# an older install"
+fresh '{"extraKnownMarketplaces":{"ponytail":{"source":{"source":"github","repo":"DietrichGebert/ponytail"}}},"enabledPlugins":{"ponytail@ponytail":true},"pluginConfigs":{"ponytail@ponytail":{"options":{"mode":"lite"}}}}'
+out=$(inst); is "a Ponytail that follows its newest version goes on doing so" null "$(conf .extraKnownMarketplaces.ponytail.source.ref)"
+has "but you are told" "can change without you noticing" "$out"
+inst --yes >/dev/null; is "if you agree, it is held, and keeps its options" "[\"$ponytail_commit\",\"lite\"]" "$(conf '[.extraKnownMarketplaces.ponytail.source.ref,.pluginConfigs["ponytail@ponytail"].options.mode]')"
+
+echo "# when something fails"
+fresh; IFAIL=1; out=$(inst); is "carries on when Ponytail can't be installed" 0 $?; IFAIL=''
+has "and says so at the end" "Installing Ponytail" "${out##*this did not:}"
+fresh; ICREW=1; out=$(inst); is "stops when the crew itself can't be installed" 1 $?; ICREW=''
 has "says that the rest was not set up" "the rest was not set up" "$out"
-is "which is true" "$(cat "$tmp/s") 0" "$(cat "$icfg/settings.json") $(grep -c ponytail "$ILOG")"
+is "which is true" "0 no" "$(asked ponytail) $([ -e "$iout/crew" ] && echo yes || echo no)"
 inst >/dev/null; is "and the next try works" 0 $?
+is "with the same copy of the settings" dark "$(jq -r .theme <"$icfg/settings.json.before-crew")"
+printf '#!/bin/sh\necho EACCES >&2\nexit 243\n' >"$ibin/npm"; chmod +x "$ibin/npm"
+if ! command -v playwright-cli >/dev/null; then
+  out=$(inst --browser); is "an extra that can't be installed doesn't stop the rest" 0 $?
+  has "and is listed at the end" "Installing playwright-cli" "${out##*this did not:}"
+  has "an exact version is asked for" "@playwright/cli@$playwright_version" "$(inst --browser --dry-run)"
+fi
+rm "$ibin/npm"
 echo '{broken' >"$icfg/settings.json"
 inst >/dev/null; is "never overwrites settings it can't read" '{broken' "$(cat "$icfg/settings.json")"
-echo '{"theme":"dark"}' >"$icfg/settings.json"; inst >/dev/null; inst --uninstall >/dev/null
-is "uninstall takes its setting back out" '{"theme":"dark"}' "$(conf .)"
-is "and keeps Ponytail unless you agree" yes "$([ -f "$IPONY" ] && echo yes || echo no)"
+if ! on_windows && [ "$(id -u)" != 0 ]; then
+  fresh; inst >/dev/null; conf 'del(.env)' >"$tmp/s"; cp "$tmp/s" "$icfg/settings.json"; chmod 500 "$icfg"
+  out=$(inst); chmod 700 "$icfg"
+  is "a folder it can't write to leaves the file whole" "$(cat "$tmp/s")" "$(cat "$icfg/settings.json")"
+  has "and says so" "Could not write" "$out"
+  fresh; mkdir -p "$tmp/dots"; mv "$icfg/settings.json" "$tmp/dots/claude.json"; ln -s ../dots/claude.json "$icfg/settings.json"; chmod 600 "$tmp/dots/claude.json"
+  inst >/dev/null
+  is "settings that are a link stay one" "../dots/claude.json" "$(readlink "$icfg/settings.json")"
+  # shellcheck disable=SC2012
+  is "and stay private" "-rw-------" "$(ls -l "$tmp/dots/claude.json" | cut -c1-10)"
+  has "the file behind it gets the change" PONYTAIL_SUBAGENT_MATCHER "$(cat "$tmp/dots/claude.json")"
+  is "no half-written file is left" claude.json "$(ls "$tmp/dots")"
+fi
+
+echo "# uninstall"
+fresh; inst >/dev/null; inst --uninstall --dry-run >/dev/null; is "a dry run removes nothing" "true yes" "$(conf '.enabledPlugins["crew@agent-setup"]') $([ -e "$iout/crew" ] && echo yes || echo no)"
+out=$(inst --uninstall); is "ends well" 0 $?
+has "says that it is gone" "Removed. You can delete" "$out"
+is "takes its setting back out" '["dark",{"A":"1"}]' "$(conf '[.theme,.env]')"
+is "the copy is still the one from before" "$mine" "$(cat "$icfg/settings.json.before-crew")"
+is "keeps Ponytail unless you agree" true "$(conf '.enabledPlugins["ponytail@ponytail"]')"
+is "a second time is fine" 0 "$(inst --uninstall >/dev/null; echo $?)"
+inst >/dev/null; inst --uninstall --yes >/dev/null; is "takes Ponytail too if you do" '{}' "$(conf .enabledPlugins)"
+fresh; inst >/dev/null; IKEEP=1; out=$(inst --uninstall); is "fails if Claude Code keeps the plugin" 1 $?; IKEEP=''
+has "names what is left" "the crew plugin" "${out##*Still there:}"
+is "and doesn't say that the folder can go" no "$(grep -q 'You can delete' <<<"$out" && echo yes || echo no)"
+ILIST=1; inst --uninstall >/dev/null; is "nor does it trust a list that it can't read" 1 $?; ILIST=''
+inst --uninstall >/dev/null
+if ! on_windows; then
+  ln -s /old/plugins/crew/bin/crew "$iout/crew"
+  has "says so if crew belongs to another copy" "belongs to something else" "$(inst --uninstall)"
+  is "and leaves it" "/old/plugins/crew/bin/crew" "$(readlink "$iout/crew")"
+fi
 
 fi
 
