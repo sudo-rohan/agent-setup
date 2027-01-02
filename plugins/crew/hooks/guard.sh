@@ -72,6 +72,7 @@ first_in_repo() {
   local f
   while IFS= read -r f; do
     case "$f" in '?'*) f=${f#?}; [ -e "$f" ] || continue ;; esac
+    case "$f" in /dev/*) continue ;; esac # no file, and on Windows git would be given "nul", which looks like one
     git check-ignore -q -- "$f" 2>/dev/null
     [ $? -ne 1 ] || { printf '%s\n' "$f"; break; }
   done

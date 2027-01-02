@@ -23,7 +23,7 @@ Things that are easy to get wrong:
 - `crew` runs under `set -e` and `pipefail`, and the hooks don't. A function in `lib.sh` has to work in both.
 - A change to what counts as a weakened test needs a look at real commits, for false alarms (see docs/RESEARCH.md#the-gate).
 - Claude Code ignores a hook that runs out of time, so a gate that is too slow passes. Anything slow in `gate.sh` needs its own limit.
-- Windows runs these scripts in Git Bash. `hooks.json` must not use `args`: that starts `bash` directly, which is WSL's. There are no symlinks, paths arrive as `C:\dir`, and arguments that start with `/` are rewritten on their way to native programs. Source `lib.sh` before using `jq`, and give it files through stdin.
+- Windows runs these scripts in Git Bash. `hooks.json` must not use `args`: that starts `bash` directly, which is WSL's. There are no symlinks, paths arrive as `C:\dir`, and arguments that start with `/` are rewritten on their way to native programs: git gets `nul` for `/dev/null`. Source `lib.sh` before using `jq`, and give it files through stdin.
 - What comes from outside is held to a version in `versions.sh`. Before you move Ponytail, read what its hooks run: they run in every session of every user.
 - The stand-in for Claude Code in the tests has to do what the real one does, such as writing plugins into the settings file. One that only printed hid a bug.
 - A benchmark task never starts from a script that deletes files. Its check runs the broken version on the machine of whoever runs the tests.
