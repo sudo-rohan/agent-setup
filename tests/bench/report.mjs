@@ -80,6 +80,7 @@ if (!history) for (const other of setups.slice(1)) {
   };
   console.log(`\n${other} against ${first}, in ${pairs.length} pairs${all.length > pairs.length ? ` (${all.length - pairs.length} left out, because one of the two could not run)` : ''}`);
   console.log(`  solved only by ${first}: ${onlyA}, only by ${other}: ${onlyB}${n ? `. By chance alone: ${Math.round(100 * chance)}% likely${chance > 0.05 ? ', so this shows no difference' : ''}` : ': no difference'}`);
+  if (pairs.length < 5) { console.log('  Too few pairs to say anything about cost and time.'); continue; }
   say('cost', 'cost', usd);
   say('time', 'time', sec);
 }

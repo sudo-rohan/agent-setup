@@ -195,7 +195,7 @@ checks="[\"']?(crew\.(check|full|ignore|timeout)|core\.[hH]ooks[pP]ath)[\"']?"
   has "$git +config[^;&|]* (--)?(remove|rename)-section +[\"']?crew"; } &&
   decide ask "crew: this changes the checks that run by themselves: the quality gate or git's hooks."
 own='\.git/(config|hooks(/[^ ;&|]*)?)["'\'']?'"$end"
-{ has "(>|(^|[ ;&|(/])(tee|rm|mv|chmod|truncate|(sed|perl)( [^;&|]*)? -[a-zA-Z]*i[^ ]*) )[^;&|]*$own" ||
+{ has "> *(\"[^\"]*|'[^']*|[^ ;&|<>]*)$own" || has "(^|[ ;&|(/])(tee|rm|mv|chmod|truncate|(sed|perl)( [^;&|]*)? -[a-zA-Z]*i[^ ]*) [^;&|]*$own" ||
   has "(^|[ ;&|(/])(cp|ln) [^;&|]* [^ ;&|]*$own"; } &&
   decide ask "crew: this changes git's own settings or hooks, where the quality gate is set up."
 

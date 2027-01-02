@@ -1,0 +1,16 @@
+# id	kind	what a tester should report
+twice	twice	Double-clicking "Confirm booking" books twice
+total	mind	The total in the booking box doesn't go down when a seat is taken off
+below	mind	The number of seats can go to zero or below, and such a booking is accepted
+seats	mind	Cancelling a booking doesn't give its seats back: the number of seats left stays low
+note	mind	"Save note" says that the note was saved, but after a refresh the change is gone
+apostrophe	typing	A name with an apostrophe is cut off: O'Brien becomes O
+phone	phone	On a phone, the "Confirm booking" button is partly or wholly outside the screen
+calendar	silent	"Add to calendar" does nothing, and only the console shows an error
+keys	keyboard	The - and + for seats can't be reached or used with the keyboard
+escape	keyboard	The booking box can't be closed with the keyboard: Escape does nothing, and Close can't be reached
+label	labels	On "My bookings", the note field or the cancel button (only a cross) has no name for a screen reader
+offline	connection	Without a connection, "Confirm booking" stays on "Booking…" for ever, with no message and no way to try again
+session	session	When signed out meanwhile (in another tab, or expired), confirming says "Booked!" although nothing was booked
+last	together	The last seat can be booked twice from two tabs, so that a class is overbooked or shows a negative number of seats
+tablet	sizes	At the width of a tablet (about 650 to 950 pixels), the link "My bookings" is gone

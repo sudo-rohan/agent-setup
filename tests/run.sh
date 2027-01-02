@@ -276,6 +276,8 @@ ask|rm -f .git/hooks/pre-commit
 ask|chmod -x .git/hooks/pre-push
 pass|cat .git/config
 pass|ls -la .git/hooks
+pass|ls 2>/dev/null .git/hooks
+ask|echo x >>"my repo/.git/config"
 pass|cp .git/config /tmp/config.txt
 ask|cp /tmp/config.txt .git/config
 ask|cp x "my repo/.git/hooks/pre-commit"
@@ -690,7 +692,11 @@ mkdir -p .git/crew; for t in 9 1 200 3 2; do printf '1767300000\tgate\tpass\t%s\
 has "one slow run doesn't hide what is usual, and a broken line is skipped" "ran           5 times: 3 s in the middle, 200 s at most" "$("$crew" stats)"
 
 echo "# after a crash"
-rm -rf .git/crew; git config crew.check '[ ! -e .git/down ]'
+rm -rf .git/crew; git config crew.check '! grep -q unfinished a.txt'
+start_session r0 >/dev/null; echo unfinished >>a.txt # and here the session is cut off, before the gate could run
+is "a session that goes on later doesn't start with a clean slate" "startup|clear|compact" "$(jq -r '.hooks.SessionStart[0].matcher' <"$hooks/hooks.json")"
+gate r0 false; is "so the gate checks what it had left" 2 $?; git checkout -q a.txt
+git config crew.check '[ ! -e .git/down ]'
 printf '\0\0rubbish\n' >"$tmp/rubbish"; mkdir -p .git/crew; for f in checked log agents r1.passed r1.tries r1.told r1.weak; do cp "$tmp/rubbish" ".git/crew/$f"; done
 echo after >>a.txt; gate r1 false; is "the gate works with damaged files of its own" 0 $?
 touch .git/down; echo down >>a.txt; gate r1 false; is "and still stops a failure" 2 $?; rm .git/down
@@ -1005,15 +1011,17 @@ if command -v node >/dev/null; then
   echo "# what the numbers say"
   row() { printf '%s\t%s\t%s\t%s\t%s\t0\t\t1000\t3\t0\t%s\t%s\n' "$@"; } # task, setup, result, dollars, seconds, run, reason
   { row a old pass 0.2 10 1 ""; row a new pass 0.4 20 1 ""; row a old FAIL 0.2 10 2 ""; row a new pass 0.4 20 2 ""
-    row b old ERROR 0 1 1 "usage limit"; row b new CUT 3 90 1 "too long"; row b old pass 0.2 12 2 ""; row b new pass 0.4 22 2 ""; } >"$tmp/rows"
+    row b old ERROR 0 1 1 "usage limit"; row b new CUT 3 90 1 "too long"; row b old pass 0.2 12 2 ""; row b new pass 0.4 22 2 ""
+    for n in 1 2; do row c old pass 0.2 10 $n ""; row c new pass 0.4 20 $n ""; done; } >"$tmp/rows"
   out=$(node "$bench/report.mjs" "$tmp/rows" old new | tr -s ' ')
-  has "a run that could not start says nothing about the setup" "old 2/3 67%" "$out"
-  has "one that was cut off counts as not solved" "new 3/4 75%" "$out"
-  has "what a solved task costs includes what was spent on the others" "\$1.40 \$0.40" "$out"
+  has "a run that could not start says nothing about the setup" "old 4/5 80%" "$out"
+  has "one that was cut off counts as not solved" "new 5/6 83%" "$out"
+  has "what a solved task costs includes what was spent on the others" "\$1.00 \$0.40" "$out"
   has "both are counted in the open" "b, old, run 1: usage limit" "$out"
-  has "compares the same task in the same round" "new against old, in 3 pairs (1 left out" "$out"
+  has "compares the same task in the same round" "new against old, in 5 pairs (1 left out" "$out"
   has "doesn't make much of one more" "so this shows no difference" "$out"
   has "but sees a clear difference in cost" "cost +\$0.20 a run, probably \$0.20 to \$0.20" "$out"
+  has "and keeps quiet when there is little to go by" "Too few pairs" "$(head -n 2 "$tmp/rows" >"$tmp/few"; node "$bench/report.mjs" "$tmp/few" old new)"
   while IFS= read -r line; do printf '2027-01-02\topus\t0.9.0@abc\t%s\n' "$line"; done <"$tmp/rows" >"$tmp/history"
   has "earlier results are shown by version" "2027-01-02 0.9.0@abc new (opus) 1/2" "$(node "$bench/report.mjs" "$tmp/history" --history b | tr -s ' ')"
 fi
