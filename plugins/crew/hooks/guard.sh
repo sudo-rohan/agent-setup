@@ -37,7 +37,7 @@ parts=$(tr ';&|' '\n' <<<"$unquoted")
 # old version would take away somebody's work.
 case "$(jq -r '.agent_type // ""' <<<"$input")" in
   crew:architect | crew:reviewer | crew:runner | crew:scout | crew:tester)
-    writes="$git +(add|am|apply|checkout|checkout-index|cherry-pick|clean|commit|merge|mv|pull|push|read-tree|rebase|reset|restore|revert|rm|stash|switch|update-ref|branch +(-[a-zA-Z]*[dDfmMcC]|--(delete|force|move|copy))|tag +(-[adfsmFu]|[^ -])[^ ]*)$end"
+    writes="$git +(add|am|apply|checkout|checkout-index|cherry-pick|clean|commit|merge|mv|pull|push|read-tree|rebase|reset|restore|revert|rm|stash|switch|update-ref|branch +(-[a-zA-Z]*[dDfmMcC]|--(delete|force|move|copy))|tag +(-[adfsmFu][^ ]*|--(delete|force|annotate|sign|message|file|local-user)[^ ]*|[^ >-][^ >]*))$end"
     while IFS= read -r part; do
       [[ $part =~ $writes ]] && ! [[ $part =~ $git\ +stash\ +(list|show)$end ]] &&
         decide deny "crew: you only read here, and others may be editing this folder. To see another version, use git show <commit>:<path>, or git worktree add with a new folder outside this one."
@@ -83,24 +83,26 @@ shopt -u nocasematch
 
 # A key that has been committed has to be replaced, even if the commit is undone. So look first, in
 # the folder that the command goes to.
-if [[ $unquoted =~ $git\ +commit$end ]]; then
+if [[ $unquoted =~ $git\ +commit$end ]] && cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null; then
   go() { # go <folder, maybe quoted>
     local d=${1//[\"\']/}
     case "$d" in '~' | '~/'*) d=$HOME${d#\~} ;; esac
-    cd "$d" 2>/dev/null
+    cd "$d" >/dev/null 2>&1
   }
   word="(\"[^\"]*\"|'[^']*'|[^ ;&|]+)"
-  cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null || exit 0
   if [[ $cmd =~ ^\ *cd\ +$word\ *[\;\&] ]]; then go "${BASH_REMATCH[1]}"; fi
   if [[ $cmd =~ git(\.exe)?\ +-C\ +$word\ +([^\;\&\|]*\ )?commit$end ]]; then go "${BASH_REMATCH[2]}"; fi
   look=() # files that "git add" in the same command may bring in, and ignored ones that it forces in
   if [[ $unquoted =~ $git\ +add$end ]]; then look=(1); fi
-  if [[ $cmd =~ $git\ +add\ ([^\;\&\|]*) ]]; then
-    added=${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]}
-    if [[ " $added " =~ \ (-f|--force)\  ]]; then
-      for w in ${added//[\"\']/}; do case "$w" in -*) ;; *) look+=("$w") ;; esac; done
-    fi
-  fi
+  while IFS= read -r part; do
+    [[ $part =~ $git\ +add\ (.*) ]] || continue
+    added=" ${BASH_REMATCH[${#BASH_REMATCH[@]} - 1]//[\"\']/} "
+    [[ $added =~ \ (-[a-zA-Z]*f[a-zA-Z]*|--force)\  ]] || continue
+    paths=()
+    for w in $added; do case "$w" in -*) ;; *) paths+=("$w") ;; esac; done
+    look+=(${paths[@]+"${paths[@]}"})
+    [ "${#paths[@]}" -gt 0 ] || look+=(.)
+  done < <(tr ';&|' '\n' <<<"$cmd")
   found=$(secrets ${look[@]+"${look[@]}"} | head -n 5 | paste -sd ',' - | sed 's/,/, /g')
   [ -z "$found" ] || decide ask "crew: this commit may hold a secret, in: $found. If it is real, take it out and keep it in a file that git ignores."
 fi

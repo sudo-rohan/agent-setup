@@ -19,7 +19,7 @@ None of these needs another one first, and each can be undone by itself.
 | 9 | Past measurements could not be repeated | `tests/bench.sh`: five tasks, hidden checks, cost, time and agents for each setup | `tests/bench*` | Medium | Uses your quota, so nothing starts it by itself | With a stand-in for Claude, and for real |
 | 10 | No single place said what is enforced | `docs/security.md`, and new README sections on modes, models and problems | `docs`, `README.md` | Small | | Each claim was checked in the docs or by trying it |
 
-**A review of this change** by `crew:reviewer` found ten problems that the tests had missed. Five of them blocked: for one, any new test hid a removed one. All ten were fixed: nine with a test that failed first, and the tenth, a check that was too slow with thousands of files, by timing it before and after. The review took 7 minutes and $2.10.
+**Two reviews of this change** by `crew:reviewer` found what its tests had missed. The first found ten problems, five of them blocking: for one, any new test hid a removed one. The second checked those fixes and found nine more, four of them blocking, including two things that the fixes had broken. All are fixed, nearly all with a test that failed first. The two took 12 minutes and $3.61. The last fixes were tested but not reviewed again.
 
 ## Not done, and why
 

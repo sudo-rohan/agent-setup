@@ -180,6 +180,8 @@ deny|crew:reviewer|git branch -f main HEAD~1
 deny|crew:reviewer|git update-ref refs/heads/main HEAD~1
 deny|crew:reviewer|git read-tree -u --reset HEAD~1
 deny|crew:reviewer|git tag v1
+deny|crew:reviewer|git tag --delete v1
+pass|crew:reviewer|git tag 2>/dev/null
 pass|crew:reviewer|git tag --list
 pass|crew:reviewer|git branch -a --contains HEAD
 pass|crew:reviewer|git worktree remove /tmp/old
@@ -219,8 +221,16 @@ has "asks before .env is committed" ".env" "$(commit 'git add -A; git commit -m 
 mv .env .env.production.local; has "or a file like it" ".env.production.local" "$(commit 'git add -A; git commit -m x')"
 rm .env.production.local; echo "k = $key" >keys.local; echo keys.local >.git/info/exclude
 is "an ignored file is left out" "" "$(commit 'git add . && git commit -m x')"
-has "unless it is forced in" "keys.local" "$(commit 'git add -f keys.local && git commit -m x')"
-rm keys.local .git/info/exclude
+for c in 'git add -f keys.local' 'git add a.txt && git add -vf keys.local' 'git add -Af'; do
+  has "unless it is forced in: $c" "keys.local" "$(commit "$c && git commit -m x")"
+done
+rm keys.local .git/info/exclude; echo "k = $key" >-stack.template; echo "k = $key" >.env.example
+is "a real key counts in an example too, whatever the file is called" "ask crew: this commit may hold a secret, in: -stack.template, .env.example." "$(commit 'git add -A; git commit -m x' | sed 's/ If it is real.*//')"
+rm ./-stack.template; echo A= >.env.example; echo '*.txt -diff' >.gitattributes; echo "k = $key" >>a.txt
+has "the repo's attributes don't hide one either" "a.txt" "$(commit 'git commit -am x')"
+rm .gitattributes; git checkout -q a.txt
+is "going back a folder first doesn't break the answer" ask "$(export OLDPWD=/ && commit 'cd - && git commit -m x; git push -f' | cut -d' ' -f1)"
+is "nor does a folder that is gone" ask "$(repo="$tmp/gone" && commit 'git commit -m x; git config crew.check true' | cut -d' ' -f1)"
 is "an example is fine" "" "$(commit 'git add -A; git commit -m x')"
 rm .env.example
 mkdir "$tmp/first" && (cd "$tmp/first" && git init -q && echo A=1 >.env && echo "k = $key" >k.txt && git add .)
@@ -452,7 +462,15 @@ git checkout -q .; printf '@Test void moves() {\n}\n' >test/MTest.java
 is "in Java" "removed: test/MTest.java: void adds() {;" "$(weak)"
 git checkout -q .; printf '@Test\n@DisplayName("adds")\nvoid adds() {\n}\n' >test/MTest.java
 is "with the mark on the same line too" "removed: test/MTest.java: @Test void moves() {;" "$(weak)"
-git checkout -q .; printf 'fn f() {}\n\n#[test]\nfn adds() {\n}\n' >src/lib.rs
+git checkout -q .; printf '@Test\nvoid a() {\n  x(1);\n}\n@Test\nvoid b() {\n  x(2);\n}\n@Test\nvoid c() {\n  x(3);\n}\n' >test/MTest.java
+printf '#[test]\nfn a() { f(1) }\n#[test]\nfn b() { f(2) }\n#[test]\nfn c() { f(3) }\n' >src/tests.rs
+git add . && git commit -qm "no blank lines"
+printf '@Test\nvoid a() {\n  x(1);\n}\n@Test\nvoid c() {\n  x(3);\n}\n' >test/MTest.java
+is "without blank lines between them" "removed: test/MTest.java: void b() {;" "$(weak)"
+git checkout -q .; printf '#[test]\nfn a() { f(1) }\n#[test]\nfn c() { f(3) }\n' >src/tests.rs
+is "in Rust as well" "removed: src/tests.rs: fn b() { f(2) };" "$(weak)"
+rm src/tests.rs; is "and a whole file of them" "deleted: src/tests.rs;" "$(weak)"
+git reset -q --hard HEAD~1; printf 'fn f() {}\n\n#[test]\nfn adds() {\n}\n' >src/lib.rs
 is "sees a test that is gone in Rust" "removed: src/lib.rs: fn moves() {;" "$(weak)"
 git checkout -q .; printf '[Fact]\npublic void Moves() {\n}\n' >Shop.Tests/CartTests.cs
 is "and in C#" "removed: Shop.Tests/CartTests.cs: public void Adds() {;" "$(weak)"

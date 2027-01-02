@@ -24,7 +24,7 @@ A sentence in a prompt is not a security control. This page says which protectio
 | A commit that adds something that looks like a key, or a `.env` file. It names the file and never shows the value. It knows the usual formats, such as AWS, GitHub, Stripe and private keys, not every password | Asks you |
 | Changing the quality gate or git's hooks | Asks you |
 | Skipping git hooks with `--no-verify` and the like | Refused |
-| The architect, reviewer, runner or tester using git to change files, commit or push | Refused |
+| The architect, reviewer, runner or tester using git to change files, commit or push, in any folder | Refused |
 
 "Asks you" holds in every permission mode, including `bypassPermissions`. Where nobody can answer, as in `claude -p`, the command doesn't run. (Tried in `acceptEdits`, `dontAsk` and `bypassPermissions`.)
 

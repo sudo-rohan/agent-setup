@@ -29,12 +29,12 @@ fingerprint() {
 # test is added at the same spot.
 weakened_tests() (
   # The start of a path that holds tests, or the end of one.
-  files='(^|/)([^/]*[._-])?([tT]ests?|__tests__|[sS]pecs?)/|[._-](test|spec)[.][a-zA-Z]+$|(^|/)test_[^/]*[.]py$|Tests?[.](cs|java|kt|swift)$'
+  files='(^|/)([^/]*[._-])?([tT]ests?|__tests__|[sS]pecs?)/|[._-](test|spec)[.][a-zA-Z]+$|(^|/)test_[^/]*[.]py$|(^|/)tests?[.]rs$|Tests?[.](cs|java|kt|swift)$'
   # A test that is switched off. How a test starts, in JavaScript and Ruby, Python, Go, Rust, Java
   # and C#. And a mark on a line of its own, where the next line has the name.
   off='(^|[^a-zA-Z_.])((it|test|describe|context|suite)\.(skip|only|todo|fixme)[.(]|x(it|test|describe)[( ]|(t|this)\.skip\()|@(pytest\.mark\.|unittest\.)?skip|(pytest\.skip|skipTest)\(|[{,] *skip: *true|\.Skip(Now|f)?\(|#\[ignore|@(Disabled|Ignore)($|[^a-zA-Z])'
   one='^((it|test|specify)(\.[a-zA-Z]+)*([(]| +["'\''])|(async +)?def +test|func +(Test|Fuzz)[A-Z_])'
-  mark='^(#\[([a-z_]+::)?test|@(Parameterized)?Test($|[^a-zA-Z])|\[(Fact|Theory|Test|TestMethod)[](])'
+  mark='^(#\[([a-z_]+::)?test|@(Parameterized)?Test($|[^a-zA-Z])|\[(Fact|Theory|Test|TestMethod)(\]|\())'
   export LC_ALL=C off one mark files
 
   # In a copy of the index, mark new test files as known, so that git diff shows them too and sees
@@ -51,8 +51,11 @@ weakened_tests() (
       if (sign == "+") { spot[++added[s], s] = hunk; extra[hunk]++ }
       else { gone[++n] = s; from[n] = file; at[n] = hunk; lost[n] = old }
     }
+    # Without a blank line between tests, git may show a mark at the end of a change, and the name
+    # that belongs to it at the start.
+    function end_hunk() { if (marked != "") found(marked, first[marked]); marked = ""; split("", first) }
     BEGIN { off = ENVIRON["off"]; one = ENVIRON["one"]; mark = ENVIRON["mark"]; files = ENVIRON["files"] }
-    /^diff --git / { head = 1; old = 0; next }
+    /^diff --git / { end_hunk(); head = 1; old = 0; next }
     head && /^--- / { file = substr($0, 7); next }
     head && /^\+\+\+ / {
       if ($0 == "+++ /dev/null") old = 1; else file = substr($0, 7)
@@ -61,16 +64,18 @@ weakened_tests() (
       if (old && test) whole[++w] = file
       next
     }
-    /^@@/ { head = 0; hunk++; marked = ""; next }
+    /^@@/ { end_hunk(); head = 0; hunk++; next }
     head || !/^[-+]/ || !(test || file ~ /[.]rs$/) { next }
     {
       sign = substr($0, 1, 1); s = substr($0, 2); sub(/^[ \t]+/, "", s); sub(/\r$/, "", s)
+      if (!(sign in first)) first[sign] = s
       if (sign == "+" && s ~ off) skipped[++k] = cut(file ": " s)
-      if (s ~ mark) { marked = sign; if (s !~ /[\])]$/ && s !~ /^@[a-zA-Z]+$/) { found(sign, s); marked = "" } }
-      else if (marked == sign) { if (s != "" && s !~ /^([#@\[]|\/\/)/) { found(sign, s); marked = "" } }
+      if (s ~ mark) { marked = sign; if (s !~ /(\)|\])$/ && s !~ /^@[a-zA-Z]+$/) { found(sign, s); marked = "" } }
+      else if (marked == sign) { if (s != "" && s !~ /^(#|@|\[|\/\/)/) { found(sign, s); marked = "" } }
       else if (test && s ~ one) found(sign, s)
     }
     END {
+      end_hunk()
       for (i = 1; i <= n; i++) if (added[gone[i]] > 0) { extra[spot[added[gone[i]]--, gone[i]]]--; at[i] = 0; kept[from[i]] = 1 }
       for (i = 1; i <= n; i++) if (at[i] && extra[at[i]] > 0) { extra[at[i]]--; at[i] = 0 }
       for (i = 1; i <= w; i++) if (!kept[whole[i]]) print "deleted: " whole[i]
@@ -93,13 +98,13 @@ secrets() (
   [ $# -gt 0 ] || cd "$top" || exit 0
   base=$(git rev-parse -q --verify HEAD || git hash-object -t tree --stdin </dev/null) # an empty folder, before the first commit
   {
-    plain_diff "$base" 2>/dev/null | awk '/^\+\+\+ /{ f = substr($0, 7); sub(/\t$/, "", f); next } /^\+/{ print f "\t" $0 }' | grep -aE -e "$key" | cut -f1
-    plain_diff "$base" --name-only --diff-filter=A 2>/dev/null | grep -E '(^|/)\.env(\.[^/]*)?$'
-    if [ -n "$new" ]; then
-      others "$@" | tr '\0' '\n' | grep -E '(^|/)\.env(\.[^/]*)?$'
-      others "$@" | xargs -0 grep -lIE -e "$key" /dev/null 2>/dev/null
-    fi
-  } | grep -vE '\.(example|sample|template|dist)$' | sort -u
+    plain_diff --text "$base" 2>/dev/null | tr -d '\0' | awk '/^\+\+\+ /{ f = substr($0, 7); sub(/\t$/, "", f); next } /^\+/{ print f "\t" $0 }' | grep -aE -e "$key" | cut -f1
+    {
+      plain_diff "$base" --name-only --diff-filter=A 2>/dev/null
+      [ -z "$new" ] || others "$@" | tr '\0' '\n'
+    } | grep -E '(^|/)\.env(\.[^/]*)?$' | grep -vE '\.(example|sample|template|dist)$'
+    [ -z "$new" ] || others "$@" | xargs -0 grep -lIE -e "$key" -- /dev/null 2>/dev/null
+  } | sort -u
 )
 
 # run_limited <seconds> <command> <file>: runs it with its output in the file. If it takes longer,
