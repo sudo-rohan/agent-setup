@@ -51,7 +51,7 @@ The session you type into is the **driver**. It owns the goal, splits up the wor
 | **driver** (your session) | Opus | medium | Plans, delegates, checks, makes small edits | yes |
 | `crew:architect` | Opus | high | Hard design choices, bugs that survived two fixes | no |
 | `crew:implementer` | Sonnet | medium | Writes code and tests from a brief | yes |
-| `crew:reviewer` | Opus | high | Reviews the diff with fresh eyes | no |
+| `crew:reviewer` | Opus | high | Reviews the diff with fresh eyes: bugs first, then code quality | no |
 | `crew:tester` | Haiku, two at a time | medium | Uses your app in a browser like a customer | no |
 | `crew:scout` | Haiku | medium | Opens files, finds things, traces usages | no |
 | `crew:runner` | Haiku | low | Runs tests and builds, reports only the failures | no |
@@ -124,7 +124,7 @@ Say "stop ponytail" to switch it off for a session, or `/ponytail lite` for a ge
 
 A normal feature goes `/crew:spec` → `/clear` → `/crew:build SPEC.md` → `/crew:ship`.
 
-Claude Code already has `/code-review`, `/simplify`, `/batch` and `/security-review`, so this doesn't copy them.
+Claude Code already has `/code-review`, `/simplify`, `/batch` and `/security-review`, so this doesn't copy them. For a big change, `/simplify` before `/crew:ship` is worth it: four agents look for cleanups and make them.
 
 ## Run many agents at once
 
@@ -207,6 +207,7 @@ These were chosen by research and testing, not by reputation. [docs/RESEARCH.md]
 | **Every bug leaves a test** | A test that fails because of the bug comes before the fix | `/crew:debug`, `/crew:test-drive` |
 | **Find the cause first** | No code changes until the failure is explained | `/crew:debug` |
 | **Small changes** | One idea per pull request | `/crew:ship` |
+| **Follow the project's standards** | New code keeps to the rules in `CLAUDE.md` and looks like the code around it. Each finding has to name the rule or the example, so it isn't a matter of taste | `crew:reviewer` |
 | **Let tools enforce style** | A linter and type checker, not reminders | `/crew:onboard` |
 
 ## The code graph

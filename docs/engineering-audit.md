@@ -34,7 +34,7 @@ crew    run, fan    agents in their own git worktrees
 | --- | --- | --- |
 | Six agents | **Keep** | Each has one job, and no two overlap. They already match the roles in the plan |
 | `routing.md` | **Improve** | Decides by size ("make the edit yourself when it is small"). Nothing says that a small change can be a dangerous one |
-| `crew:reviewer` | **Keep** | PR #9 is open and already adds code quality to it. Not touched here, so that the two don't collide |
+| `crew:reviewer` | **Keep** | PR #9, open at the time and since merged, adds code quality to it. Not touched here |
 | Model choice | **Keep**, document | Aliases in each agent's `model:` line, backed by measurements. Claude Code has settings that change them without editing, which the README doesn't mention |
 | Quality gate | **Improve** | The right design. Three holes, below |
 | `crew check` | **Keep** | Remembers a pass by a hash of the code |

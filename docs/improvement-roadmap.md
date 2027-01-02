@@ -26,7 +26,7 @@ None of these needs another one first, and each can be undone by itself.
 | From the plan | Why not |
 | --- | --- |
 | **New or merged agents** (phase 2) | The roles already match the plan one for one. Nothing overlaps |
-| **Critical, High, Medium and Low** for review findings (phase 4) | The reviewer already sorts findings into those that block and those that don't, which is the only difference that changes what happens next. PR #9 is open and improves this part, so it was left alone |
+| **Critical, High, Medium and Low** for review findings (phase 4) | The reviewer already sorts findings into those that block and those that don't, which is the only difference that changes what happens next. PR #9 has since improved this part |
 | **A system that detects each project's tools** (phase 3) | `/crew:onboard` does this once, by running the commands and keeping those that work. A detector would have to guess each time. The project's own command can hold any check in the plan, in any order |
 | **A skill for performance** (phase 5) | Tried without one: Claude measured before and after by itself, and wasn't misled by a wrong hint. Advice that changes nothing costs tokens |
 | **A stored summary of the project** (phase 7) | That is `CLAUDE.md`, which `/crew:onboard` writes. A second one would go stale |
@@ -42,7 +42,6 @@ These change settings or make promises in your name.
 
 - **Secret scanning and push protection are off** for this public repo. They are free: *Settings → Advanced Security*.
 - **There is no licence**, so strictly speaking nobody may reuse this, and the plugin directory would refuse it.
-- **PR #9** touches the README and the version number too. Whichever is merged second needs its version line fixed.
 
 ## Worth finding out
 

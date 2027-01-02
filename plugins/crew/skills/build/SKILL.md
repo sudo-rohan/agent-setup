@@ -23,6 +23,6 @@ Build this: $ARGUMENTS
 
 5. **Prove it.** Run the whole check, not only the new tests. Use `crew check` if the repo has one set. Use `crew:runner` if the output is long. If people can see or click the change, follow the `test-drive` skill.
 
-6. **Review.** Send `crew:reviewer` the goal and the diff, without your reasoning, so that it judges the code and not the story. Fix what blocks, then run the check again. Skip the review only for a trivial change.
+6. **Review.** Send `crew:reviewer` the goal and the diff, without your reasoning, so that it judges the code and not the story. Fix what blocks, and the other findings you agree with, then run the check again. Skip the review only for a trivial change.
 
 Report what changed, the check and its result, and anything untested. Leave committing to `/crew:ship`, unless the user already asked for it.
