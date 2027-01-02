@@ -24,6 +24,13 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
    git config crew.check "npm run typecheck && npm test"
    ```
 
+   Look at the number of tests it reports, because a command that finds none often passes too. Two more settings are worth offering where they fit:
+
+   ```bash
+   git config crew.full "npm run check && npm run build && npm run test:integration"   # slower, for before a pull request: crew check --full
+   git config --add crew.ignore "*.md"   # the gate doesn't look at these files at all, so only ones that can't break the check
+   ```
+
    This is stored in `.git/config`, so it stays on this machine and applies to every worktree. `git config --unset crew.check` turns it off. On Windows, the gate runs it in Git Bash, so see it pass there and not only in PowerShell.
 
    Agents run the same check with `crew check`. Offer to add `Bash(crew check *)` to `permissions.allow` in `.claude/settings.json`, so that those in the background don't get stuck on a permission question. Add it only if the user agrees.

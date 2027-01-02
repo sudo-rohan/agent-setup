@@ -17,8 +17,8 @@ Choose how careful to be by what a mistake would cost, not by how many lines cha
 
 Make the edit yourself when it is small, or when each step depends on the last. Writing the brief would cost more than the change, and splitting connected work lowers quality.
 
-Agents cannot see this conversation. Give each one the goal, the files it may touch, the constraints, the command that proves it worked, and what to report back. Run agents at the same time when their tasks are independent, and never let two edit the same file.
+Agents cannot see this conversation. Give each one the goal, the files it may touch, the constraints, the command that proves it worked, and what to report back. Run agents at the same time when their tasks are independent, and never let two edit the same file. Send a review in a message of its own, after you have seen the edits saved and the check pass: one sent along with an edit may read the old code.
 
-Escalate after a failure, not before. If an implementer's work fails its check, send it back once with the error and `effort: high`. If it fails again, take over. If the architect is wrong twice, run it once more with `effort: xhigh`.
+Escalate after a failure, not before. If an implementer's work fails its check, send it back once with the error and `effort: high`. If it fails again, take over. If the architect is wrong twice, run it once more with `effort: xhigh`. After that, stop and tell the user what was tried and what each attempt showed.
 
 A report is not proof. Read the diff and see the check pass before you rely on it. Work is done when a command you ran in this session shows it works. If you could not check something, say so.
