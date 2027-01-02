@@ -76,7 +76,7 @@ done <<<"$parts"
 
 # A program from the internet that nobody has read.
 fetch='(curl|wget)(\.exe)? '
-into="$fetch[^;&]*\| *((sudo|env)( +-[^ ]+)* +)?([A-Za-z_]+=[^ ]* +)*([^ ;&|]*/)?((ba|z|da|k)?sh$end|(python3?|node|ruby|perl)( +-)? *(\$|[;&|)]))"
+into="${fetch}[^;&]*\| *((sudo|env)( +-[^ ]+)* +)?([A-Za-z_]+=[^ ]* +)*([^ ;&|]*/)?((ba|z|da|k)?sh$end|(python3?|node|ruby|perl)( +-)? *(\$|[;&|)]))"
 if [[ $unquoted =~ $into ]] ||
   has "(^|[ ;&|/])((ba|z|da|k)?sh|source|\.|eval)( +-[a-z]+)* +[\"']?[<$]\( *$fetch"; then
   decide ask "crew: this downloads a program and runs it unread. Download it first and read it, or install it with a package manager."

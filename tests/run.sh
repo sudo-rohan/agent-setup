@@ -414,7 +414,7 @@ echo broken >>a.txt
 gate s1 false '[{"type":"subagent","status":"running"}]'; is "waits for running subagents" "0 4" "$? $(runs)"
 gate s1 false '[{"type":"shell","status":"running"}]'; is "a dev server does not switch it off" 2 $?
 has "tells Claude what failed" "attempt 1 of 3" "$(cat "$tmp/err")"
-for i in 2 3; do echo "broken, try $i" >>a.txt; gate s1 true; code=$?; done; is "blocks a third time, if each try is new" 2 $code
+for i in 2 3; do echo "broken, try $i" >>a.txt; gate s1 true; code=$?; done; is "blocks a third time, if each try is new" 2 "$code"
 echo "broken, try 4" >>a.txt; rm .git/ran; out=$(gate s1 true); is "then lets Claude stop" "0 1" "$? $(runs)"
 has "and tells the user" "still fails after 3" "$out"
 out=$(gate s1 false); is "a question about the same code doesn't start it all again" "0 1" "$? $(runs)"
@@ -480,10 +480,9 @@ git config --unset-all crew.ignore; git config crew.ignore ../outside
 same "a crew.ignore that git can't use leaves nothing out" no 'echo z >>v.txt'
 git config crew.ignore ''; same "nor does an empty one" no 'echo z >>v.txt'; git config --unset crew.ignore
 mkdir nested && git -C nested init -q; same "a folder that git can't add doesn't blind it" no 'echo z >>v.txt'; rm -rf nested
-is "without a place for temporary files, it still sees an edit" no "$(export TMPDIR="$tmp/none"; was=$(fingerprint); echo z >>v.txt; [ "$was" = "$(fingerprint)" ] && echo yes || echo no)"
-mkdir "$tmp/td"; is "it uses TMPDIR, and cleans up" "1 0" "$(export TMPDIR="$tmp/td"
-  printf '#!/bin/sh\necho "$*" >>"%s/mk"\nexec /usr/bin/mktemp "$@"\n' "$tmp" >"$tmp/td/mktemp"; chmod +x "$tmp/td/mktemp"
-  PATH="$ptmp/td:$PATH" fingerprint >/dev/null; echo "$(grep -c "$tmp/td/crew" "$tmp/mk") $(find "$tmp/td" -name 'crew*' | wc -l | tr -d ' ')")"
+is "without a place for temporary files, it still sees an edit" no "$(was=$(TMPDIR="$tmp/none" fingerprint); echo z >>v.txt; [ "$was" = "$(TMPDIR="$tmp/none" fingerprint)" ] && echo yes || echo no)"
+mkdir "$tmp/td"; printf '#!/bin/sh\necho "$*" >>"%s/mk"\nexec /usr/bin/mktemp "$@"\n' "$tmp" >"$tmp/td/mktemp"; chmod +x "$tmp/td/mktemp"
+is "it uses TMPDIR, and cleans up" "1 0" "$(TMPDIR="$tmp/td" PATH="$ptmp/td:$PATH" fingerprint >/dev/null; echo "$(grep -c "$tmp/td/crew" "$tmp/mk") $(find "$tmp/td" -name 'crew*' | wc -l | tr -d ' ')")"
 is "it leaves nothing behind in the repo" "" "$(git count-objects -v | grep '^garbage: [1-9]')"
 git reset -q --hard; git clean -qfdx
 

@@ -61,7 +61,7 @@ weakened_tests() (
   vague='\.(toBeTruthy|toBeDefined|toBeFalsy|not\.(toBeNull|toBeUndefined|toThrow))\(\)|expect\((true|1)\)|assert(\.ok|True|\.True|!)?[ (]+([a-zA-Z_]+|1)\)?;?$|assert(IsNotNone|NotNull|\.NotNil|\.NotNull)'
   # Where a project says which tests run, and how: its commands, and lines that leave tests out.
   config='(^|/)(package\.json|(jest|vitest|vite|playwright|karma|cypress)\.config\.[a-z]+|\.mocharc[^/]*|pytest\.ini|tox\.ini|setup\.cfg|pyproject\.toml|conftest\.py)$'
-  command='^"(pre|post)?(test|check|verify|validate|lint|typecheck|type-check|types|tsc|unit|e2e|ci)([:_-][a-zA-Z0-9:_-]*)?" *: *"[^"0-9^~]'
+  scripts='^"(pre|post)?(test|check|verify|validate|lint|typecheck|type-check|types|tsc|unit|e2e|ci)([:_-][a-zA-Z0-9:_-]*)?" *: *"[^"0-9^~]'
   out='exclude|[iI]gnorePatterns|testIgnore|passWithNoTests|grepInvert|--ignore|--deselect|collect_ignore|norecursedirs'
   # shellcheck disable=SC2030,SC2031 # only for this function, which has a shell of its own
   export LC_ALL=C
@@ -75,7 +75,7 @@ weakened_tests() (
     git --literal-pathspecs add -N --pathspec-from-file=- --pathspec-file-nul 2>/dev/null
 
   plain_diff -M -U0 "$1" 2>/dev/null | OFF="$off" ONE="$one" MARK="$mark" FILES="$files" \
-    CHECK="$check" VAGUE="$vague" CONFIG="$config" COMMAND="$command" OUT="$out" awk '
+    CHECK="$check" VAGUE="$vague" CONFIG="$config" COMMAND="$scripts" OUT="$out" awk '
     function cut(s) { return substr(s, 1, 160) }
     function found(sign, s) {
       if (sign == "+") { spot[++added[s], s] = hunk; extra[hunk]++ }
