@@ -123,10 +123,13 @@ if [ -n "$uninstall" ]; then
   fi
   say "Removed. You can delete $here now. Claude Code, cmux, graphify and Playwright were left alone."
   if [ -e "$bindir/crew" ] || [ -L "$bindir/crew" ]; then echo "$bindir/crew belongs to something else, so it was left alone too."; fi
-  if has_plugin ponytail@ponytail; then
+  if has_plugin ponytail@ponytail && claude plugin marketplace list --json | jq -e --arg c "$ponytail_commit" 'any(.[]; .name == "ponytail" and .ref == $c)' >/dev/null; then
     echo "Ponytail stays, held to $ponytail_version. To let it follow its newest version: claude plugin marketplace remove ponytail, and then install it from DietrichGebert/ponytail."
   fi
-  [ ! -e "$settings.before-crew" ] || echo "Your settings from before the crew are in $settings.before-crew."
+  # Up to 0.9, the copy was made too late, and has our part in it.
+  if [ -e "$settings.before-crew" ] && ! grep -q 'crew@agent-setup' "$settings.before-crew"; then
+    echo "Your settings from before the crew are in $settings.before-crew."
+  fi
   echo "A repo keeps its check and log in its .git folder. To clear one: git config --remove-section crew; rm -r .git/crew"
   exit
 fi

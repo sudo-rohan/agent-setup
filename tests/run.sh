@@ -1139,6 +1139,8 @@ echo "# an older install"
 fresh '{"extraKnownMarketplaces":{"ponytail":{"source":{"source":"github","repo":"DietrichGebert/ponytail"}}},"enabledPlugins":{"ponytail@ponytail":true},"pluginConfigs":{"ponytail@ponytail":{"options":{"mode":"lite"}}}}'
 out=$(inst); is "a Ponytail that follows its newest version goes on doing so" null "$(conf .extraKnownMarketplaces.ponytail.source.ref)"
 has "but you are told" "can change without you noticing" "$out"
+echo '{"enabledPlugins":{"crew@agent-setup":true}}' >"$icfg/settings.json.before-crew" # as 0.9 left it
+out=$(cp "$icfg/settings.json" "$tmp/keep"; inst --uninstall; cp "$tmp/keep" "$icfg/settings.json"); is "uninstalling doesn't praise a copy that 0.9 made too late" no "$(grep -q 'from before the crew' <<<"$out" && echo yes || echo no)"
 inst --yes >/dev/null; is "if you agree, it is held, and keeps its options" "[\"$ponytail_commit\",\"lite\"]" "$(conf '[.extraKnownMarketplaces.ponytail.source.ref,.pluginConfigs["ponytail@ponytail"].options.mode]')"
 
 echo "# when something fails"
@@ -1176,6 +1178,8 @@ echo "# uninstall"
 fresh; inst >/dev/null; inst --uninstall --dry-run >/dev/null; is "a dry run removes nothing" "true yes" "$(conf '.enabledPlugins["crew@agent-setup"]') $([ -e "$iout/crew" ] && echo yes || echo no)"
 out=$(inst --uninstall); is "ends well" 0 $?
 has "says that it is gone" "Removed. You can delete" "$out"
+has "where the old settings are" "from before the crew are in" "$out"
+has "and that Ponytail stays as it is" "Ponytail stays, held to $ponytail_version" "$out"
 is "takes its setting back out" '["dark",{"A":"1"}]' "$(conf '[.theme,.env]')"
 is "the copy is still the one from before" "$mine" "$(cat "$icfg/settings.json.before-crew")"
 is "keeps Ponytail unless you agree" true "$(conf '.enabledPlugins["ponytail@ponytail"]')"
