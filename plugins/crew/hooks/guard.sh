@@ -86,8 +86,8 @@ shopt -u nocasematch
 if [[ $unquoted =~ $git\ +commit$end ]] && cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null; then
   go() { # go <folder, maybe quoted>
     local d=${1//[\"\']/}
-    case "$d" in '~' | '~/'*) d=$HOME${d#\~} ;; esac
-    cd "$d" >/dev/null 2>&1
+    case "$d" in \~ | \~/*) d=$HOME${d#\~} ;; esac
+    cd "$d" >/dev/null 2>&1 || return
   }
   word="(\"[^\"]*\"|'[^']*'|[^ ;&|]+)"
   if [[ $cmd =~ ^\ *cd\ +$word\ *[\;\&] ]]; then go "${BASH_REMATCH[1]}"; fi

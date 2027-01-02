@@ -196,8 +196,8 @@ EOF
 
 echo "# secrets"
 key="AKIA$(printf 'Q%.0s' {1..16})" # put together here, so that this file holds no key
-commit() { # commit <command>: the guard's answer and reason, in the repo
-  jq -n --arg c "$1" --arg d "$repo" '{cwd:$d,tool_input:{command:$c}}' | bash "$hooks/guard.sh" | jq -r '.hookSpecificOutput | .permissionDecision + " " + .permissionDecisionReason'
+commit() { # commit <command> [folder]: the guard's answer and reason, in the repo or that folder
+  jq -n --arg c "$1" --arg d "${2:-$repo}" '{cwd:$d,tool_input:{command:$c}}' | bash "$hooks/guard.sh" | jq -r '.hookSpecificOutput | .permissionDecision + " " + .permissionDecisionReason'
 }
 is "an ordinary commit passes" "" "$(echo more >>a.txt; commit 'git commit -am x')"
 echo "aws = $key" >>a.txt
@@ -205,8 +205,8 @@ has "asks before a commit that adds a key" "ask crew:" "$(commit 'git commit -am
 has "names the file" "a.txt" "$(commit 'git commit -am x')"
 is "but doesn't repeat the key" no "$(commit 'git commit -am x' | grep -q "$key" && echo yes || echo no)"
 is "other git commands don't look" "" "$(commit 'git status')"
-has "follows git -C" "a.txt" "$(repo=$tmp && commit 'git -C "my repo" commit -am x')"
-has "and cd" "a.txt" "$(repo=$tmp && commit "cd 'my repo' && git commit -am x")"
+has "follows git -C" "a.txt" "$(commit 'git -C "my repo" commit -am x' "$tmp")"
+has "and cd" "a.txt" "$(commit "cd 'my repo' && git commit -am x" "$tmp")"
 echo '* -diff' >"$tmp/attributes"; git config core.attributesFile "$tmp/attributes"
 has "the user's attributes don't hide it" "a.txt" "$(commit 'git commit -am x')"
 git config --unset core.attributesFile
@@ -230,11 +230,11 @@ rm ./-stack.template; echo A= >.env.example; echo '*.txt -diff' >.gitattributes;
 has "the repo's attributes don't hide one either" "a.txt" "$(commit 'git commit -am x')"
 rm .gitattributes; git checkout -q a.txt
 is "going back a folder first doesn't break the answer" ask "$(export OLDPWD=/ && commit 'cd - && git commit -m x; git push -f' | cut -d' ' -f1)"
-is "nor does a folder that is gone" ask "$(repo="$tmp/gone" && commit 'git commit -m x; git config crew.check true' | cut -d' ' -f1)"
+is "nor does a folder that is gone" ask "$(commit 'git commit -m x; git config crew.check true' "$tmp/gone" | cut -d' ' -f1)"
 is "an example is fine" "" "$(commit 'git add -A; git commit -m x')"
 rm .env.example
 mkdir "$tmp/first" && (cd "$tmp/first" && git init -q && echo A=1 >.env && echo "k = $key" >k.txt && git add .)
-has "looks at a repo's first commit too" ".env, k.txt" "$(repo="$tmp/first" && commit 'git commit -m x')"
+has "looks at a repo's first commit too" ".env, k.txt" "$(commit 'git commit -m x' "$tmp/first")"
 
 echo "# pre-compact"
 note=$(echo '{"trigger":"auto","custom_instructions":null}' | bash "$hooks/pre-compact.sh"); code=$?
@@ -351,7 +351,9 @@ git config crew.timeout 20; git config crew.check 'sleep 60 & echo $! >.git/pid'
 gate s3 false; is "a helper left running doesn't hold it up" "0 quick" "$? $([ $SECONDS -lt 15 ] && echo quick || echo slow)"
 kill "$(pid)"
 git config crew.timeout 09; git config crew.check true; echo zero >>a.txt
-gate s3 false; is "a limit that starts with a zero is not octal" "0 " "$? $(cat "$tmp/err")"
+gate s3 false; is "a limit that starts with a zero is not octal" 0 $?
+git config crew.check false; gate s3 false; echo zero >>a.txt
+gate s3 false; is "and doesn't skip the check" 2 $?
 git config --unset crew.timeout; git config crew.check 'sleep 60 & echo $! >.git/pid; wait'; echo stop >>a.txt; rm .git/pid
 jq -n --arg c "$repo" '{cwd:$c,session_id:"s4"}' >"$tmp/in"
 bash "$hooks/gate.sh" <"$tmp/in" 2>/dev/null & hook=$!

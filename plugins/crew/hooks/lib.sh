@@ -35,7 +35,8 @@ weakened_tests() (
   off='(^|[^a-zA-Z_.])((it|test|describe|context|suite)\.(skip|only|todo|fixme)[.(]|x(it|test|describe)[( ]|(t|this)\.skip\()|@(pytest\.mark\.|unittest\.)?skip|(pytest\.skip|skipTest)\(|[{,] *skip: *true|\.Skip(Now|f)?\(|#\[ignore|@(Disabled|Ignore)($|[^a-zA-Z])'
   one='^((it|test|specify)(\.[a-zA-Z]+)*([(]| +["'\''])|(async +)?def +test|func +(Test|Fuzz)[A-Z_])'
   mark='^(#\[([a-z_]+::)?test|@(Parameterized)?Test($|[^a-zA-Z])|\[(Fact|Theory|Test|TestMethod)(\]|\())'
-  export LC_ALL=C off one mark files
+  # shellcheck disable=SC2030,SC2031 # only for this function, which has a shell of its own
+  export LC_ALL=C
 
   # In a copy of the index, mark new test files as known, so that git diff shows them too and sees
   # when a file has moved. The real index stays as it is.
@@ -45,7 +46,7 @@ weakened_tests() (
   git ls-files -o --exclude-standard -z | tr '\0' '\n' | grep -E "$files|[.]rs$" | tr '\n' '\0' |
     git --literal-pathspecs add -N --pathspec-from-file=- --pathspec-file-nul 2>/dev/null
 
-  plain_diff -M -U0 "$1" | awk '
+  plain_diff -M -U0 "$1" 2>/dev/null | OFF="$off" ONE="$one" MARK="$mark" FILES="$files" awk '
     function cut(s) { return substr(s, 1, 160) }
     function found(sign, s) {
       if (sign == "+") { spot[++added[s], s] = hunk; extra[hunk]++ }
@@ -54,7 +55,7 @@ weakened_tests() (
     # Without a blank line between tests, git may show a mark at the end of a change, and the name
     # that belongs to it at the start.
     function end_hunk() { if (marked != "") found(marked, first[marked]); marked = ""; split("", first) }
-    BEGIN { off = ENVIRON["off"]; one = ENVIRON["one"]; mark = ENVIRON["mark"]; files = ENVIRON["files"] }
+    BEGIN { off = ENVIRON["OFF"]; one = ENVIRON["ONE"]; mark = ENVIRON["MARK"]; files = ENVIRON["FILES"] }
     /^diff --git / { end_hunk(); head = 1; old = 0; next }
     head && /^--- / { file = substr($0, 7); next }
     head && /^\+\+\+ / {
@@ -91,6 +92,7 @@ secrets() (
   key='AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36}|github_pat_[A-Za-z0-9_]{50}|glpat-[A-Za-z0-9_-]{20}|sk-ant-[A-Za-z0-9_-]{20}|sk-proj-[A-Za-z0-9_-]{20}|[sr]k_live_[A-Za-z0-9]{20}|xox[abprs]-[A-Za-z0-9-]{20}|AIza[A-Za-z0-9_-]{35}|npm_[A-Za-z0-9]{36}|-----BEGIN ([A-Z]+ )?PRIVATE KEY'
   new=${1:-}
   [ $# -eq 0 ] || shift
+  # shellcheck disable=SC2030,SC2031 # as above
   export LC_ALL=C
   # Names relative to here, whole even if they have accents, and a new one for each NUL.
   others() { git ls-files -z -o --exclude-standard; [ $# -eq 0 ] || git --literal-pathspecs ls-files -z -o -- "$@" 2>/dev/null; }

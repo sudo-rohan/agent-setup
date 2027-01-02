@@ -39,10 +39,14 @@ limit=$(git config --get crew.timeout)
 case "$limit" in '' | *[!0-9]*) limit=570 ;; esac
 limit=$((10#$limit)) # or 090 would be read as octal
 [ "$limit" -le 570 ] || limit=570
-out="$dir/$id.out" code=0
+out="$dir/$id.out"
+: >"$out"
 
-# No need to run it if "crew check" has just passed on the same code.
-[ "$(cat "$dir/checked" 2>/dev/null)" = "$(pass_key "$now" "$check")" ] || run_limited "$limit" "$check" "$out" || code=$?
+# No need to run it if "crew check" has just passed on the same code. Starts as failed, so that an
+# error in this script can't look like a pass.
+code=1
+if [ "$(cat "$dir/checked" 2>/dev/null)" = "$(pass_key "$now" "$check")" ]; then code=0
+else run_limited "$limit" "$check" "$out"; code=$?; fi
 if [ "$code" = 0 ]; then
   # A green check proves nothing if tests were switched off to get it. Say so once.
   base=$(cat "$dir/$id.base" 2>/dev/null || git rev-parse -q --verify HEAD)
