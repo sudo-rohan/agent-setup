@@ -1,0 +1,7 @@
+GET /orders answers with every order, and some customers have thousands. Split it into pages: GET /orders?limit=20&after=<cursor> answers with { orders, next }, newest first. next is what to send as after to get the following page, and null if there is none.
+
+- No order may be missing or come twice while somebody goes through the pages, also if new orders come in meanwhile, or several were made in the same millisecond
+- limit is 20 if it isn't given. It may be 1 to 100
+- a limit or cursor that makes no sense gets status 400
+
+The export needs every order, as it does now.

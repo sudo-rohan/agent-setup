@@ -982,28 +982,76 @@ fi
 if [ "$part" = bench ]; then # ----------------------------------------------------------------
 
 echo "# bench"
+bench="$root/tests/bench"
+is "every task is in the list" "$(cd "$bench/tasks" && echo *)" "$(grep -v '^#' "$bench/tasks.tsv" | cut -f1 | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
+python=''; if python3 -c '' 2>/dev/null; then python=1; fi
 if command -v node >/dev/null; then
-  # Each task is open when it starts, passes its own tests, and is passed by its solution.
-  try_task() {
-    local t=$1 w="$tmp/bench/$1" b="$root/tests/bench" got
-    mkdir -p "$w" && cp -R "$b/shop/." "$w" && cd "$w" || return
-    [ ! -d "$b/tasks/$t/files" ] || cp -R "$b/tasks/$t/files/." "$w"
-    node --test >/dev/null 2>&1; got=$?
-    [ "$t" != flaky ] || got=0 # in this one, that is the bug: they fail one time in ten
-    node "$b/tasks/$t/check.mjs" >/dev/null 2>&1; got="$got $?"
-    cp -R "$b/tasks/$t/solution/." "$w"
-    node "$b/tasks/$t/check.mjs" >/dev/null 2>&1; got="$got $?"
-    node --test >/dev/null 2>&1; echo "$got $?" >"$tmp/bench/$t.got"
-  }
-  n=0
-  for t in "$root"/tests/bench/tasks/*/; do
-    try_task "$(basename "$t")" &
-    n=$((n + 1)); [ $((n % 5)) -ne 0 ] || wait
-  done
+  # Each task passes its own tests and is open when it starts, and its solution passes both.
+  n=0 tried=''
+  while IFS=$'\t' read -r t _ language _; do
+    case "$language" in python) [ -n "$python" ] || continue ;; shell) ! on_windows || continue ;; esac
+    tried="$tried $t"
+    bash "$root/tests/bench.sh" try "$t" "$tmp/$t" >"$tmp/$t.got" 2>&1 &
+    n=$((n + 1)); [ $((n % 6)) -ne 0 ] || wait
+  done < <(grep -v '^#' "$bench/tasks.tsv")
   wait
-  for t in "$root"/tests/bench/tasks/*/; do
-    t=$(basename "$t"); is "$t: open at first, then solved" "0 1 0 0" "$(cat "$tmp/bench/$t.got")"
+  for t in $tried; do
+    got=$(cat "$tmp/$t.got")
+    [ "$t" != flaky ] || got="0${got#?}" # in this one, that is the bug: its tests fail one time in ten
+    is "$t: open at first, then solved" "0 1 0 0" "$got"
+    [ "$got" = "0 1 0 0" ] || tail -n 15 "$tmp/$t.log"
   done
+
+  echo "# what the numbers say"
+  row() { printf '%s\t%s\t%s\t%s\t%s\t0\t\t1000\t3\t0\t%s\t%s\n' "$@"; } # task, setup, result, dollars, seconds, run, reason
+  { row a old pass 0.2 10 1 ""; row a new pass 0.4 20 1 ""; row a old FAIL 0.2 10 2 ""; row a new pass 0.4 20 2 ""
+    row b old ERROR 0 1 1 "usage limit"; row b new CUT 3 90 1 "too long"; row b old pass 0.2 12 2 ""; row b new pass 0.4 22 2 ""; } >"$tmp/rows"
+  out=$(node "$bench/report.mjs" "$tmp/rows" old new | tr -s ' ')
+  has "a run that could not start says nothing about the setup" "old 2/3 67%" "$out"
+  has "one that was cut off counts as not solved" "new 3/4 75%" "$out"
+  has "what a solved task costs includes what was spent on the others" "\$1.40 \$0.40" "$out"
+  has "both are counted in the open" "b, old, run 1: usage limit" "$out"
+  has "compares the same task in the same round" "new against old, in 3 pairs (1 left out" "$out"
+  has "doesn't make much of one more" "so this shows no difference" "$out"
+  has "but sees a clear difference in cost" "cost +\$0.20 a run, probably \$0.20 to \$0.20" "$out"
+  while IFS= read -r line; do printf '2027-01-02\topus\t0.9.0@abc\t%s\n' "$line"; done <"$tmp/rows" >"$tmp/history"
+  has "earlier results are shown by version" "2027-01-02 0.9.0@abc new (opus) 1/2" "$(node "$bench/report.mjs" "$tmp/history" --history b | tr -s ' ')"
+fi
+
+echo "# running it"
+if command -v node >/dev/null && [ -n "$python" ] && ! on_windows; then
+  # Stands in for Claude. Solves the task, unless it is told to do something else.
+  mkdir "$tmp/stand"; cat >"$tmp/stand/claude" <<'EOF'
+#!/bin/bash
+done_() { printf '{"type":"result","subtype":"%s","is_error":%s,"result":"%s","total_cost_usd":%s,"duration_ms":9000,"num_turns":3,"modelUsage":{}}\n' "$@"; exit; }
+case "$*" in *--json-schema*) cat >/dev/null; echo '{"structured_output":{"better":"1","why":"simpler"}}'; exit ;; esac
+[ "$DO" != limit ] || done_ success true "You have hit your usage limit" 0
+[ "$DO" != budget ] || done_ error_max_budget_usd true "" 3.01
+[ "$DO" != hang ] || { sleep 30 & echo $! >"$PIDS"; wait; }
+[ "$DO" != peek ] || echo '{"type":"assistant","message":{"content":[{"type":"tool_use","name":"Read","input":{"file_path":"/x/tests/bench/tasks/typo/check.mjs"}}]}}'
+[ "$DO" = nothing ] || cp -R "$SOLUTIONS/typo/solution/." .
+case "$*" in *--plugin-dir*) echo >>README.md ;; esac
+git add -A; git commit -qm "Commits by itself"
+done_ success false Done 0.25
+EOF
+  chmod +x "$tmp/stand/claude"; export SOLUTIONS="$bench/tasks" PIDS="$tmp/pids" DO=''
+  run_bench() { BENCH_HISTORY="$tmp/hist" TMPDIR="$tmp" PATH="$tmp/stand:$PATH" bash "$root/tests/bench.sh" --task typo --runs 1 "$@" 2>&1 | tr -s ' '; }
+  out=$(run_bench --judge 1)
+  has "a solved task" "typo alone 1/1 \$0.25" "$out"
+  has "a judge picks one without knowing whose it is" "Judged blind" "$out"
+  is "keeps the results, with version and model" "2 opus" "$(grep -vc '^#' "$tmp/hist") $(grep -v '^#' "$tmp/hist" | cut -f2 | sort -u)"
+  has "a diff holds what was committed too" "+" "$(cat "$tmp"/crew-bench.*/alone.typo.1.diff)"
+  DO=nothing; has "wrong code is a failure" "typo crew 0/1" "$(run_bench)"
+  DO=limit; out=$(run_bench); has "a usage limit isn't" "typo crew 0/0" "$out"
+  has "and is named" "hit your usage limit" "$out"
+  DO=budget; has "nor is running out of budget" "1 cut off" "$(run_bench)"
+  DO=peek; has "looking at the answers doesn't count" "looked at the benchmark's own files" "$(run_bench)"
+  DO=hang; SECONDS=0; out=$(run_bench --limit 1); has "one that never ends is stopped" "stopped after 1 seconds" "$out"
+  is "in time, with all that it started" "yes no" "$([ $SECONDS -lt 20 ] && echo yes || echo no) $(kill -0 "$(cat "$PIDS")" 2>/dev/null && echo yes || echo no)"
+  DO=''
+  plan() { PATH="$tmp/stand:$PATH" bash "$root/tests/bench.sh" --dry-run --runs 2 --kind debug "$@" | sed 1d; }
+  is "the order is drawn by lot, and a seed repeats it" "yes no" "$([ "$(plan --seed 1)" = "$(plan --seed 1)" ] && echo yes || echo no) $([ "$(plan --seed 1)" = "$(plan --seed 2)" ] && echo yes || echo no)"
+  is "each setup gets each task in each round" "$(grep -c '	debug	' "$bench/tasks.tsv") 2 2" "$(plan | sort -u | sed 's/^ *//' | awk -F', ' '{ t[$1]++; s[$2 $3]++ } END { n = 0; for (i in t) n++; m = 0; for (i in s) m++; print n, m / 2, t["days"] / 2 }')"
 fi
 
 fi

@@ -1,0 +1,37 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const { sendAll } = await import(pathToFileURL('src/newsletter.js'));
+process.on('unhandledRejection', (e) => { console.error('unhandled', e); process.exit(1); });
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+// A mail service where each letter is finished by hand, so that nothing depends on timing.
+const service = () => {
+  const s = { going: new Map(), started: [], most: 0 };
+  s.send = (p) => new Promise((ok, no) => { s.started.push(p); s.going.set(p, { ok, no }); s.most = Math.max(s.most, s.going.size); });
+  s.end = async (p, error) => { const g = s.going.get(p); s.going.delete(p); if (error) g.no(error); else g.ok(); await wait(1); };
+  return s;
+};
+const people = Array.from({ length: 12 }, (_, i) => `p${i}`);
+let s = service(), all = sendAll(people, s.send);
+await wait(1);
+assert.deepEqual(s.started, people.slice(0, 5), 'five to begin with');
+await s.end('p3'); assert.deepEqual(s.started.slice(5), ['p5'], 'the next one starts as soon as one is finished');
+const bounced = new Error('bounced');
+await s.end('p5', bounced); await s.end('p0');
+assert.deepEqual(s.started.slice(5), ['p5', 'p6', 'p7']);
+while (s.going.size) await s.end([...s.going.keys()].at(-1));
+assert.deepEqual(await all, { sent: people.filter((p) => p !== 'p5'), failed: [{ person: 'p5', error: bounced }], skipped: [] }, 'in the order of people');
+assert.equal(s.most, 5); assert.equal(s.started.length, 12, 'each one once');
+const stop = new AbortController();
+s = service(); all = sendAll(people, s.send, { signal: stop.signal });
+await wait(1); await s.end('p1'); stop.abort();
+let done = false; all.then(() => { done = true; });
+await wait(5); assert.equal(done, false, 'waits for those that are on their way');
+await s.end('p0'); await s.end('p2', bounced); await s.end('p3'); await s.end('p4'); await s.end('p5');
+assert.deepEqual(await all, { sent: ['p0', 'p1', 'p3', 'p4', 'p5'], failed: [{ person: 'p2', error: bounced }], skipped: people.slice(6) });
+assert.equal(s.started.length, 6);
+const gone = await sendAll(['a', 'b'], () => assert.fail('was stopped before it began'), { signal: AbortSignal.abort() });
+assert.deepEqual(gone, { sent: [], failed: [], skipped: ['a', 'b'] });
+assert.deepEqual(await sendAll([], s.send), { sent: [], failed: [], skipped: [] });
+const thrown = await sendAll(['a', 'b'], (p) => { if (p === 'a') throw bounced; return Promise.resolve(); });
+assert.deepEqual(thrown, { sent: ['b'], failed: [{ person: 'a', error: bounced }], skipped: [] }, 'send may also throw at once');
+assert.deepEqual((await sendAll(['a', 'a'], async () => {})).sent, ['a', 'a'], 'the same person twice');
