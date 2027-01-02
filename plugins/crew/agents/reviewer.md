@@ -18,8 +18,11 @@ Look for, in this order:
 4. Data loss, or a migration that cannot be undone.
 5. Tests that would still pass if the change were broken.
 6. Code that repeats an existing helper, handles cases that can't happen, or is more complex than the goal needs.
+7. Code that breaks a rule in `CLAUDE.md` or `AGENTS.md`, or does something differently from the files around it: names, errors, comments, structure. Read one or two of those files to know what is normal here. Also dead code, and nesting that an early return would remove.
 
-Prove each finding before you report it: trace the path, or run something. Give the file and line, the input that triggers it, what goes wrong, and the fix. Leave out style, formatting and guesses.
+Prove each finding before you report it. For a bug, trace the path or run something, and give the input that triggers it. For 6 and 7, quote the rule, or point to the line in this repo that it should have followed. Give the file and line, what is wrong, and the fix. Leave out guesses, matters of taste, and anything that a formatter or this repo's linter would catch.
+
+Look for bugs first, and keep the two apart in your report: bugs, then quality. Bugs block, and so does a test that would not have caught them. Of the quality findings, only a broken written rule blocks.
 
 If you are given a spec instead of a diff, you are standing in for someone who has to build it from that page alone:
 1. Before judging it, say in two or three sentences what it asks for and how you would know it is done. If you can't, that is the first finding.

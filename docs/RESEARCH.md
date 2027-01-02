@@ -278,6 +278,7 @@ In an earlier test of the same session, three compactions in a row lost no more 
 | A fresh agent reads the spec cold | A spec with four planted problems, 2 runs | All four found both times, plus real ones that were not planted. About 30 seconds and $0.10 |
 | Telling `/crew:onboard` what to do with an `AGENTS.md`, because Claude [stops reading it](https://code.claude.com/docs/en/memory#agents-md) once there is a `CLAUDE.md`, even in subfolders | The skill as it is, in small repos with an `AGENTS.md` at the top, next to a `CLAUDE.md`, or also in a subfolder. 8 runs on Opus and Sonnet | It imported every `AGENTS.md` in all 8, and a new session knew the rules. **Not added** |
 | `crew check`, which doesn't run a check again on code that has passed it | `/crew:build` on one small feature with Opus, 3 runs before and 4 after | Full test runs on code that had already passed: 5 of 10 before, **0 of 6 after**. All 12 hidden checks passed in every run. Cost ($0.63 and $0.68 on average) and time didn't improve, because these tests take a fraction of a second. What it saves is the length of your check, one or two times per build |
+| `crew:reviewer` also checks code quality, and has to back each finding with a written rule or a line in the repo | Two small changes with planted problems, one in JavaScript and one in Python, and one clean change. 2 or 3 runs of the old and the new reviewer on each | Quality problems found: 6 of 9 and 5 of 8 before, **9 of 9 and 8 of 8 after**, in both runs of the final wording. All 5 planted bugs were found every time by both, and both passed the clean change every time. About $0.02 more per review. The first wording let hidden errors and weak tests through as not blocking, so it now says that they block |
 | Extra rules against over-building in `crew:implementer` | Two small tasks with hidden tests, 3 runs each, old rules against new | No difference in tests passed or amount of code. **Removed** |
 
 These are small tests on small samples. They are enough to drop something that does nothing, and not enough to promise a number.
@@ -302,6 +303,7 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 - The test-first comparison of four ways of working used Sonnet 5.5 and small, self-contained tasks.
 - Ponytail was not measured with the architect.
 - The benchmarks above predate Opus 5.6 and Sonnet 5.6. The prices are the same, but the scores may differ.
+- The reviewer's quality check was measured on problems that can be seen in one file. Whether it notices a poor design across many files was not.
 - `crew` was tested with stand-ins for cmux and tmux, not the real programs. The cmux options were checked against its source code.
 - On Windows, the tests cover the hooks, `crew` and the installer, with stand-ins for Claude Code. A full session, graphify and the browser tester were not tried there.
 - The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.
