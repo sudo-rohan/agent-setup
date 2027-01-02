@@ -52,10 +52,10 @@ go() { # go <folder, maybe quoted>
   case "$d" in \~ | \~/*) d=$HOME${d#\~} ;; esac
   cd "$d" >/dev/null 2>&1 || return
 }
-# Goes to the folder that the command runs in, also if it starts with cd.
+# Goes to the folder that the command runs in, also if it starts with cd, or with (cd.
 enter() {
   cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null || return
-  if [[ $cmd =~ ^\ *cd\ +$word\ *[\;\&] ]]; then go "${BASH_REMATCH[1]}"; fi
+  if [[ $cmd =~ ^[\ \(]*cd\ +$word\ *[\;\&] ]]; then go "${BASH_REMATCH[1]}"; fi
 }
 # The command as one statement per line, without the text of a here-document. Plain names lose their
 # quotes, and other quoted text becomes "$_".

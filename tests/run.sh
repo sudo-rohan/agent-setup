@@ -382,6 +382,10 @@ pass|echo x > dist/b.js
 pass|cp src/a.js /tmp/a.js
 pass|cp -R . "$t"
 pass|cd /tmp && echo x > a.js
+pass|(cd /tmp && echo x > a.js)
+deny|(cd src && echo x > a.js)
+pass|cd "$(mktemp -d)" && echo x > a.js
+pass|mkdir -p /tmp/r && cp -R . /tmp/r && cd /tmp/r && sed -i 's/a/b/' src/a.js
 pass|t=$(mktemp -d) && cd "$t" && echo x > a.js
 pass|rm gone.js
 pass|node -e "if (a > b) console.log(1)"
