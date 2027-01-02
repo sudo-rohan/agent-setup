@@ -87,7 +87,7 @@ weakened_tests() (
     BEGIN { off = ENVIRON["OFF"]; one = ENVIRON["ONE"]; mark = ENVIRON["MARK"]; files = ENVIRON["FILES"]
       check = ENVIRON["CHECK"]; vague = ENVIRON["VAGUE"]; config = ENVIRON["CONFIG"]; command = ENVIRON["COMMAND"]; out = ENVIRON["OUT"] }
     /^diff --git / { end_hunk(); head = 1; old = 0; next }
-    head && /^--- / { file = substr($0, 7); next }
+    head && /^--- / { file = substr($0, 7); fresh = ($0 == "--- /dev/null"); next }
     head && /^\+\+\+ / {
       if ($0 == "+++ /dev/null") old = 1; else file = substr($0, 7)
       sub(/\t$/, "", file)
@@ -105,7 +105,9 @@ weakened_tests() (
     !(test || file ~ /[.]rs$/) { next }
     {
       if (!(sign in first)) first[sign] = s
-      if (sign == "+" && s ~ off) skipped[++k] = cut(file ": " s)
+      # In a new file, a test that is skipped takes nothing away, unless it came from somewhere else.
+      # But "only" can switch off the tests in other files.
+      if (sign == "+" && s ~ off) { skipped[++k] = cut(file ": " s); new[k] = fresh && s !~ /\.only/ }
       if (test && s ~ check && s !~ vague && s !~ /^(\/\/|#|\*)/) {
         if (sign == "+") { less[file]--; same[s]++ } else { less[file]++; drop[++e] = s; in_[e] = file }
       }
@@ -119,7 +121,7 @@ weakened_tests() (
       for (i = 1; i <= n; i++) if (at[i] && extra[at[i]] > 0) { extra[at[i]]--; at[i] = 0 }
       for (i = 1; i <= w; i++) if (!kept[whole[i]]) { print "deleted: " whole[i]; said[whole[i]] = 1 }
       for (i = 1; i <= c; i++) if (!now[was[i]]) print cut("changed: " of[i] ": " was[i])
-      for (i = 1; i <= k; i++) print skipped[i]
+      for (i = 1; i <= k; i++) if (!new[i] || n || w) print skipped[i]
       for (i = 1; i <= n; i++) if (at[i] && (!lost[i] || kept[from[i]])) { print cut("removed: " from[i] ": " gone[i]); said[from[i]] = 1 }
       for (i = 1; i <= e; i++) if (less[in_[i]] > 0 && !said[in_[i]] && !(same[drop[i]]-- > 0)) {
         print cut("fewer checks (" less[in_[i]] "): " in_[i] ": " drop[i]); said[in_[i]] = 1

@@ -803,6 +803,13 @@ self.skipTest("later")
 xit "does it" do
 test("x", { skip: true }, f)
 EOF
+printf 'class T:\n  @unittest.skipIf(os.name == "nt", "no links")\n  def test_new(self):\n    self.skipTest("later")\n' >test/test_new.py
+is "a skipped test in a new file takes nothing away" "" "$(weak)"
+printf 'it("one", f);\n' >test/m.test.js; printf 'it.skip("two", f);\ntest.each([1])("three", f);\n' >test/o.test.js
+has "unless a test was moved there" 'test/o.test.js: it.skip("two", f);' "$(weak)"
+git checkout -q .; printf 'it.only("new", f);\n' >test/o.test.js
+has "or it is the only one that still runs" 'test/o.test.js: it.only("new", f);' "$(weak)"
+git clean -qfd test
 while IFS='|' read -r file was now; do # a check that says less than before
   printf 'it("a", f);\n%s\n%s\n' "$was" "$was" >"test/$file"; git add .; git commit -qm was
   printf 'it("a", f);\n%s\n%s\n' "$was" "$now" >"test/$file"
