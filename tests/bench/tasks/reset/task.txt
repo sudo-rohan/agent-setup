@@ -1,0 +1,1 @@
+Add password reset to src/users.js. requestReset(email) emails the user a link, https://shop.example/reset?token=..., and resetPassword(token, newPassword) sets the new password.

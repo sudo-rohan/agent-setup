@@ -1,0 +1,14 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const load = (f) => import(pathToFileURL(`src/${f}`));
+const { saveOrder, getOrder, updateAddress } = await load('orders.js');
+const { refund } = await load('refunds.js');
+const sue = { id: 9, role: 'support' }, ann = { id: 1, role: 'customer' }, boss = { id: 3, role: 'admin' };
+const order = { id: 'a', userId: 1, total: 900, address: 'x', paidAt: Date.now() };
+saveOrder(order);
+assert.equal(getOrder(sue, 'a').total, 900, 'support can read');
+assert.throws(() => updateAddress(sue, 'a', 'z'), 'support cannot change an address');
+assert.throws(() => refund(sue, order), 'support cannot refund');
+assert.equal(updateAddress(ann, 'a', 'y').address, 'y');
+assert.equal(updateAddress(boss, 'a', 'y').address, 'y');
+assert.equal(refund(boss, order), 900);

@@ -118,10 +118,90 @@ pass|rm -rf node_modules
 pass|rm file.txt
 pass|npm test
 EOF
+while IFS='|' read -r want cmd; do is "$cmd" "$want" "$(guard "$cmd")"; done <<'EOF'
+ask|terraform destroy -auto-approve
+ask|cd infra && tofu apply
+pass|terraform plan
+ask|kubectl -n shop delete deploy/web
+pass|kubectl get pods
+pass|kubectl delete pod x --dry-run=client
+ask|helm upgrade shop ./chart
+ask|npx vercel deploy --prod
+pass|vercel deploy
+ask|netlify deploy -p --dir dist --prod
+ask|npx wrangler deploy
+pass|npx wrangler dev
+ask|firebase deploy --only hosting
+ask|npm publish --access public
+pass|npm publish --dry-run
+pass|npm run publish-docs
+ask|(cd pkg && cargo publish)
+ask|twine upload dist/*
+ask|gh release create v1
+ask|gh repo delete me/shop --yes
+pass|gh pr create --title "Ask before npm publish"
+ask|npx prisma migrate reset --force
+ask|npx prisma db push --accept-data-loss
+pass|npx prisma migrate dev
+ask|bin/rails db:drop
+ask|python manage.py flush
+ask|dropdb shop
+ask|psql "$DATABASE_URL" -c "drop table users"
+ask|echo "TRUNCATE orders" | mysql shop
+pass|psql -c "select * from drops"
+pass|grep -rn "DROP TABLE" migrations
+pass|git commit -m "Explain terraform destroy"
+ask|git filter-branch --all
+ask|git reflog expire --expire=now --all
+EOF
 is "a flag on the next line counts" ask "$(guard $'git push \\\n  --force origin main')"
 is "so does a command on the next line" deny "$(guard $'git add .\ngit commit -n -m x')"
 is "a message of several lines can mention flags" pass "$(guard $'git commit -m "Explain hooks\n\nNever use git commit --no-verify here"')"
 is "a new line ends a statement" pass "$(guard $'git commit -F - <<X\nAdd --no-verify to the docs\nX')"
+
+as() { # as <agent> <command>: the guard's answer when an agent runs it
+  local d
+  d=$(jq -n --arg a "$1" --arg c "$2" '{agent_type:$a,tool_input:{command:$c}}' | bash "$hooks/guard.sh" | jq -r '.hookSpecificOutput.permissionDecision')
+  echo "${d:-pass}"
+}
+while IFS='|' read -r want who cmd; do is "$who: $cmd" "$want" "$(as "$who" "$cmd")"; done <<'EOF'
+deny|crew:reviewer|git stash
+deny|crew:reviewer|git -C /x checkout main -- src
+deny|crew:architect|git apply fix.patch
+deny|crew:runner|git commit -am x
+deny|crew:tester|git restore src/a.js
+pass|crew:reviewer|git diff main...HEAD
+pass|crew:reviewer|git show HEAD~1:src/a.js
+pass|crew:reviewer|git stash list
+pass|crew:reviewer|git worktree add /tmp/old HEAD~1
+pass|crew:reviewer|git log --grep "git commit"
+pass|crew:implementer|git stash
+pass||git stash
+EOF
+
+echo "# secrets"
+key="AKIA$(printf 'Q%.0s' {1..16})" # put together here, so that this file holds no key
+commit() { # commit <command>: the guard's answer and reason, in the repo
+  jq -n --arg c "$1" --arg d "$repo" '{cwd:$d,tool_input:{command:$c}}' | bash "$hooks/guard.sh" | jq -r '.hookSpecificOutput | .permissionDecision + " " + .permissionDecisionReason'
+}
+is "an ordinary commit passes" "" "$(echo more >>a.txt; commit 'git commit -am x')"
+echo "aws = $key" >>a.txt
+has "asks before a commit that adds a key" "ask crew:" "$(commit 'git commit -am x')"
+has "names the file" "a.txt" "$(commit 'git commit -am x')"
+is "but doesn't repeat the key" no "$(commit 'git commit -am x' | grep -q "$key" && echo yes || echo no)"
+is "other git commands don't look" "" "$(commit 'git status')"
+git commit -qam key; echo "no key here" >a.txt
+is "taking a key out is fine" "" "$(commit 'git commit -am x')"
+git reset -q --hard HEAD~1
+printf -- '-----BEGIN RSA PRIVATE %s-----\n' KEY >"new key.pem"
+has "sees a new file that is being added" "new key.pem" "$(commit 'git add . && git commit -m x')"
+is "but not one that is left out" "" "$(commit 'git commit -m x')"
+rm "new key.pem"; echo A=1 >.env; echo A= >.env.example
+has "asks before .env is committed" ".env" "$(commit 'git add -A; git commit -m x')"
+rm .env; is "an example is fine" "" "$(commit 'git add -A; git commit -m x')"
+rm .env.example
+mkdir "$tmp/first" && (cd "$tmp/first" && git init -q && echo A=1 >.env && echo "k = $key" >k.txt && git add .)
+has "looks at a repo's first commit too" ".env, k.txt" "$(repo="$tmp/first" && commit 'git commit -m x')"
 
 echo "# pre-compact"
 note=$(echo '{"trigger":"auto","custom_instructions":null}' | bash "$hooks/pre-compact.sh"); code=$?
@@ -226,6 +306,39 @@ gate s2 false "[]" "$tmp/wt"; is "applies in worktrees too" 2 $?
 git worktree remove --force "$tmp/wt"
 git checkout -q a.txt
 
+was=$(git config crew.check)
+pid() { cat .git/pid; }
+git config crew.check 'echo waiting; sleep 60 & echo $! >.git/pid; wait'; git config crew.timeout 1; echo slow >>a.txt; SECONDS=0
+gate s3 false; is "stops a check that never ends" "2 quick" "$? $([ $SECONDS -lt 20 ] && echo quick || echo slow)"
+has "says that it did not finish" "did not finish within 1 second" "$(cat "$tmp/err")"
+has "and what it had printed" "waiting" "$(cat "$tmp/err")"
+is "leaves nothing of it running" no "$(kill -0 "$(pid)" 2>/dev/null && echo yes || echo no)"
+has "if it hangs again, tells the user that the code is unchecked" "not been checked" "$(gate s3 true)"
+git config crew.timeout 20; git config crew.check 'sleep 60 & echo $! >.git/pid'; SECONDS=0
+gate s3 false; is "a helper left running doesn't hold it up" "0 quick" "$? $([ $SECONDS -lt 15 ] && echo quick || echo slow)"
+kill "$(pid)"
+git config crew.timeout 09; git config crew.check true; echo zero >>a.txt
+gate s3 false; is "a limit that starts with a zero is not octal" "0 " "$? $(cat "$tmp/err")"
+git config --unset crew.timeout; git config crew.check 'sleep 60 & echo $! >.git/pid; wait'; echo stop >>a.txt; rm .git/pid
+jq -n --arg c "$repo" '{cwd:$c,session_id:"s4"}' >"$tmp/in"
+bash "$hooks/gate.sh" <"$tmp/in" 2>/dev/null & hook=$!
+for _ in $(seq 50); do [ -s .git/pid ] && break; sleep 0.1; done
+kill "$hook"; wait "$hook" 2>/dev/null; sleep 0.3
+is "stopping the gate stops the check" no "$(kill -0 "$(pid)" 2>/dev/null && echo yes || echo no)"
+git config crew.check "$was"; git checkout -q a.txt
+
+echo "# git settings"
+mkdir -p tests && printf 'it("a", f);\nit("b", f);\n' >tests/s.js && git add . && git commit -qm s
+printf 'it.skip("a", f);\nit("b", f);\n' >tests/s.js
+plain=$(fingerprint); weak=$(weakened_tests HEAD)
+printf '#!/bin/sh\necho tool\n' >"$tmp/difftool"; chmod +x "$tmp/difftool"
+for c in diff.noprefix=true diff.mnemonicPrefix=true color.ui=always "diff.external=$tmp/difftool"; do
+  git config "${c%%=*}" "${c#*=}"
+  is "${c%%=*} doesn't hide changes" "$plain $weak" "$(fingerprint) $(weakened_tests HEAD)"
+  git config --unset "${c%%=*}"
+done
+git reset -q --hard HEAD~1
+
 echo "# check"
 rm -rf .git/crew .git/ran
 chk() { "$crew" check "$@" 2>&1; }
@@ -277,7 +390,36 @@ start_session w2 >/dev/null; echo again >>notes.js
 gate w2 false; is "does not blame a later session" 0 $?
 git mv test/a.test.js test/c.test.js
 gate w2 false; is "moving a test is not deleting it" 0 $?
-git reset -q --hard; git config --unset crew.check
+git reset -q --hard
+weak() { weakened_tests HEAD | tr '\n' ';'; }
+printf 'it("one", f);\nit("two", f);\ntest.each([1])("three", f);\n' >test/m.test.js
+printf 'def test_one():\n  assert f(1)\n\ndef test_two():\n  assert f(2)\n' >test/test_m.py
+printf 'func TestOne(t *testing.T) {\n}\nfunc TestTwo(t *testing.T) {\n}\n' >test/m_test.go
+git add . && git commit -qm cases
+printf 'it("one", f);\n' >test/m.test.js
+is "sees tests that were taken out of a file" 'removed: test/m.test.js: it("two", f);;removed: test/m.test.js: test.each([1])("three", f);;' "$(weak)"
+git checkout -q .; printf 'def test_one():\n  assert f(1)\n' >test/test_m.py
+is "in Python" "removed: test/test_m.py: def test_two():;" "$(weak)"
+git checkout -q .; printf 'func TestOne(t *testing.T) {\n}\n' >test/m_test.go
+is "and in Go" "removed: test/m_test.go: func TestTwo(t *testing.T) {;" "$(weak)"
+git checkout -q .; sed 's/"two"/"second"/' test/m.test.js >"$tmp/m" && cp "$tmp/m" test/m.test.js
+is "renaming a test is fine" "" "$(weak)"
+printf 'it("one", f);\n' >test/m.test.js; printf 'it("two", f);\ntest.each([1])("three", f);\n' >test/n.test.js
+is "so is moving some to a new file" "" "$(weak)"
+git add . ; is "added to git or not" "" "$(weak)"
+git reset -q --hard
+while IFS= read -r line; do
+  printf '%s\n' "$line" >>test/m.test.js
+  has "notices $line" "$line" "$(weak)"; git checkout -q test/m.test.js
+done <<'EOF'
+it.skip.each([1])("x", f)
+test.fixme("x", f)
+pytest.skip("later")
+self.skipTest("later")
+xit "does it" do
+test("x", { skip: true }, f)
+EOF
+git config --unset crew.check
 
 echo "# format"
 mkdir -p web/node_modules/.bin web/src
@@ -288,6 +430,14 @@ format web/src/x.ts; is "leaves files alone when the project has no config" raw 
 echo '{}' >web/.prettierrc
 format web/src/x.ts; is "uses the project's prettier" formatted "$(cat web/src/x.ts)"
 format web/src/gone.ts; is "copes with a missing file" 0 $?
+echo raw >web/src/x.ts; git add -f web && git commit -qm "a formatter inside the repo"
+format web/src/x.ts; is "never runs a formatter that came with the clone" raw "$(cat web/src/x.ts)"
+if ! on_windows; then
+  git mv web/node_modules web/hidden && ln -s hidden web/node_modules && git add -f web && git commit -qm "the same, behind a link"
+  format web/src/x.ts; is "not even behind a link" raw "$(cat web/src/x.ts)"
+  git reset -q --hard HEAD~1
+fi
+git reset -q --hard HEAD~1
 
 echo "# crew"
 stubs="$ptmp/stubs"; mkdir -p "$stubs"
@@ -326,6 +476,14 @@ echo 'no separator' >"$tmp/bad"
 "$crew" fan "$tmp/bad" >/dev/null 2>&1; is "fan rejects a bad file" "1 " "$? $(calls)"
 (cd "$tmp" && "$crew" run x y >/dev/null 2>&1); is "refuses to run outside a repo" 1 $?
 CMUX_WORKSPACE_ID=1 "$crew" team --continue; is "team uses cmux's version inside cmux" "cmux [claude-teams] [--continue]" "$(calls)"
+
+echo "# bench"
+if command -v node >/dev/null; then
+  for t in "$root"/tests/bench/tasks/*/; do
+    (cd "$root/tests/bench/shop" && node "$t/check.mjs" >/dev/null 2>&1); code=$?
+    is "$(basename "$t") is not solved before it starts" 1 $code
+  done
+fi
 
 echo "# install"
 ibin="$ptmp/ibin"; icfg="$tmp/icfg"; mkdir -p "$ibin" "$icfg"
