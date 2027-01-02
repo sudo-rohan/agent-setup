@@ -19,7 +19,9 @@ if command -v graphify >/dev/null && [ "$(git ls-files | wc -l)" -ge 300 ]; then
   cat "$here/../graph.md"
 fi
 
-[ -n "$(git config --get crew.check)" ] || exit 0
+check=$(git config --get crew.check)
+[ -n "$check" ] || exit 0
+printf '\nThis repo has a check: `%s`. Run it as `crew check`, which answers at once if this exact code has already passed. Use that in briefs too.\n' "$check"
 
 dir=$(state_dir)
 mkdir -p "$dir"

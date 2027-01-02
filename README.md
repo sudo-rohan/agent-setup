@@ -246,6 +246,8 @@ git config crew.check "npm run typecheck && npm test"
 
 Keep it to about a minute. `git config --unset crew.check` turns it off. It lives in `.git/config` on purpose: that file isn't part of a clone, so nobody else's repo can use it to run commands on your machine.
 
+**`crew check`** runs the same command by hand, and remembers which version of the code passed. Agents use it too, so a check that has passed isn't run again until a file changes: not by the reviewer, not by the gate. Use `crew check --again` if something outside the code has changed, such as `.env`, a variable or a database. To let agents in the background use it, allow `Bash(crew check *)` in your permissions, which `/crew:onboard` offers to do.
+
 The guard on risky commands catches mistakes. It is not a security boundary.
 
 **Long conversations.** When a conversation fills up, Claude Code replaces it with a summary. In our tests, that summary kept everything the user had said, but almost nothing that Claude had only seen in command output. The note fixes that, and makes each compaction about 20 seconds slower. For rules that must always hold, `CLAUDE.md` is still the best place, because it is read again after every compaction.

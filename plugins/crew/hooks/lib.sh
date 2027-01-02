@@ -28,5 +28,13 @@ weakened_tests() {
     grep -E "$off" | sed 's/: [[:space:]]*/: /' | cut -c1-160
 }
 
+# What a pass is remembered for: the code, the variables that agents set to test the same code
+# another way (as in "TZ=Asia/Kolkata crew check"), and the check.
+pass_key() { printf '%s TZ=%s NODE_ENV=%s CI=%s %s' "$1" "${TZ:-}" "${NODE_ENV:-}" "${CI:-}" "$2"; }
+
+# Remembers a pass, for the gate and crew check. It only saves time, so carry on if it can't be
+# written.
+remember_pass() { { mkdir -p "$(state_dir)" && printf '%s\n' "$1" >"$(state_dir)/checked"; } 2>/dev/null || true; }
+
 # Where a session keeps its gate state: inside .git, so it is never committed.
 state_dir() { printf '%s/crew' "$(git rev-parse --absolute-git-dir)"; }

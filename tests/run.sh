@@ -226,6 +226,38 @@ gate s2 false "[]" "$tmp/wt"; is "applies in worktrees too" 2 $?
 git worktree remove --force "$tmp/wt"
 git checkout -q a.txt
 
+echo "# check"
+rm -rf .git/crew .git/ran
+chk() { "$crew" check "$@" 2>&1; }
+out=$(chk); is "runs the check" "0 1" "$? $(runs)"
+has "and says that it passed" "crew: passed: echo ran" "$out"
+out=$(chk); is "does not repeat a pass" "0 1" "$? $(runs)"
+has "and says so" "passed already" "$out"
+start_session c1 >/dev/null; rm .git/crew/c1.passed
+gate c1 false; is "the gate accepts that pass" "0 1" "$? $(runs)"
+chk --again >/dev/null; is "--again runs it anyway" "0 2" "$? $(runs)"
+rm .git/ran; chk >/dev/null; TZ=Asia/Kolkata chk >/dev/null; is "a pass in one time zone doesn't count for another" "0 1" "$? $(runs)"
+rm .git/crew/c1.passed; gate c1 false; is "not for the gate either" "0 2" "$? $(runs)"
+echo three >>a.txt; (cd sub && chk >/dev/null); is "runs again after a change, from any folder" "0 3" "$? $(runs)"
+echo four >>a.txt; gate c1 false; chk >/dev/null; is "accepts a pass by the gate" "0 4" "$? $(runs)"
+echo broken >>a.txt; out=$(chk); is "reports a failure" "1 5" "$? $(runs)"
+has "with the command and exit code" "FAILED with exit code 1: echo ran" "$out"
+chk >/dev/null; is "never remembers a failure" "1 6" "$? $(runs)"
+git checkout -q a.txt; chk >/dev/null
+git config crew.check 'echo "line one"; echo other >>"$(git rev-parse --git-dir)/ran"; exit 3'
+out=$(chk); is "a pass doesn't count for a different check" "3 8" "$? $(runs)"
+has "shows the output" "line one" "$out"
+git config crew.check 'echo ran >>"$(git rev-parse --git-dir)/ran"; echo more >>a.txt'
+has "does not trust a pass if files changed meanwhile" "will run it again" "$(chk)"
+chk >/dev/null; is "and runs it again" "0 10" "$? $(runs)"
+git checkout -q a.txt
+has "tells a session about it" "Run it as \`crew check\`" "$(start_session c2)"
+git config --unset crew.check
+is "but only in a repo with a check" no "$(start_session c3 | grep -q 'crew check' && echo yes || echo no)"
+out=$(chk); is "explains itself without a check" 1 $?
+has "and how to set one" "git config crew.check" "$out"
+chk --fast >/dev/null; is "rejects other options" 1 $?
+
 echo "# weakened tests"
 git config crew.check true
 mkdir -p test && printf 'it("adds", f);\nit("moves", f);\nit("goes", f);\n' >test/a.test.js && echo x >test/b.test.js && echo y >notes.js && git add . && git commit -qm tests
@@ -236,6 +268,8 @@ printf 'it.skip("adds", f);\nit("moves", f);\n' >test/a.test.js && git rm -q tes
 gate w false; is "stops when tests are skipped or deleted" 2 $?
 has "names the deleted file" "deleted: test/b.test.js" "$(cat "$tmp/err")"
 has "names the skipped test" 'test/a.test.js: it.skip("adds"' "$(cat "$tmp/err")"
+rm .git/crew/w.weak; "$crew" check >/dev/null
+gate w false; is "even if crew check has already passed" 2 $?
 gate w true; is "but says it only once" 0 $?
 git add -A && git commit -qm weaker && echo more >>notes.js
 rm .git/crew/w.weak; gate w false; is "sees it after a commit too" 2 $?

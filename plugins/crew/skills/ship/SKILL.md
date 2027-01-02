@@ -14,7 +14,7 @@ Current state:
 Extra notes from the user: $ARGUMENTS
 
 1. **Look at the diff.** Read all of it. Take out debug output, stray files and unrelated edits. Stop if you see a secret.
-2. **Run the full check** and see it pass. If it fails, fix it or stop. Never skip a hook, or weaken a test to get through.
+2. **Run the full check** (`crew check`, if the repo has one set) and see it pass. If it fails, fix it or stop. Never skip a hook, or weaken a test to get through.
 3. **Review.** If the change is not trivial and nobody has reviewed this version, send it to `crew:reviewer` and fix what blocks. If people can see or click it and nobody has used this version, follow the `test-drive` skill with an Opus tester.
 4. **Commit.** If you are on the default branch, create a new branch first. Stage files by name. Follow the message style in `git log`, and say why the change was made. Split unrelated changes into separate commits.
 5. **Open the PR.** Push the branch and run `gh pr create` with:
