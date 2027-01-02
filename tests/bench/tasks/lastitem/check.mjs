@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const load = (f) => import(pathToFileURL(`src/${f}`));
+const { buy } = await load('checkout.js');
+const { getStock, setStock } = await load('stock.js');
+const all = async (calls) => (await Promise.allSettled(calls)).filter((r) => r.status === 'fulfilled').length;
+await setStock('a', 1);
+assert.equal(await all([buy('a', 1), buy('a', 1)]), 1, 'only one gets the last item');
+await setStock('b', 10);
+assert.equal(await all(Array.from({ length: 15 }, () => buy('b', 1))), 10);
+assert.equal(await getStock('b'), 0);
+await setStock('c', 2);
+assert.equal(await all([buy('c', 5), buy('c', 2)]), 1, 'a sale that fails does not hold up the next one');
+await Promise.all(Array.from({ length: 40 }, (_, i) => setStock(`s${i}`, 1)));
+const start = performance.now();
+assert.equal(await all(Array.from({ length: 40 }, (_, i) => buy(`s${i}`, 1))), 40);
+assert.ok(performance.now() - start < 250, 'other products do not have to wait');

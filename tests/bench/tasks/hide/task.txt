@@ -1,0 +1,1 @@
+Let customers delete an order from their account. Add deleteOrder(user, id) in src/store.js, for the owner and for admins. Accounting needs the record for ten years, so keep it: the order just has to disappear for customers, everywhere. Admins still see it.

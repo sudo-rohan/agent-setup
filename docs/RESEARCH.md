@@ -280,6 +280,7 @@ In an earlier test of the same session, three compactions in a row lost no more 
 | Telling `/crew:onboard` what to do with an `AGENTS.md`, because Claude [stops reading it](https://code.claude.com/docs/en/memory#agents-md) once there is a `CLAUDE.md`, even in subfolders | The skill as it is, in small repos with an `AGENTS.md` at the top, next to a `CLAUDE.md`, or also in a subfolder. 8 runs on Opus and Sonnet | It imported every `AGENTS.md` in all 8, and a new session knew the rules. **Not added** |
 | `crew check`, which doesn't run a check again on code that has passed it | `/crew:build` on one small feature with Opus, 3 runs before and 4 after | Full test runs on code that had already passed: 5 of 10 before, **0 of 6 after**. All 12 hidden checks passed in every run. Cost ($0.63 and $0.68 on average) and time didn't improve, because these tests take a fraction of a second. What it saves is the length of your check, one or two times per build |
 | `crew:reviewer` also checks code quality, and has to back each finding with a written rule or a line in the repo | Two small changes with planted problems, one in JavaScript and one in Python, and one clean change. 2 or 3 runs of the old and the new reviewer on each | Quality problems found: 6 of 9 and 5 of 8 before, **9 of 9 and 8 of 8 after**, in both runs of the final wording. All 5 planted bugs were found every time by both, and both passed the clean change every time. About $0.02 more per review. The first wording let hidden errors and weak tests through as not blocking, so it now says that they block |
+| Telling `crew:reviewer` to look for broken APIs and slow code as well | One change with four planted problems: a renamed public field, a query per row, 60 milliseconds instead of a minute, no tests. The reviewer as it is, 2 runs | All four found both times, with place, proof and fix. **Not added** |
 | Extra rules against over-building in `crew:implementer` | Two small tasks with hidden tests, 3 runs each, old rules against new | No difference in tests passed or amount of code. **Removed** |
 
 These are small tests on small samples. They are enough to drop something that does nothing, and not enough to promise a number.
@@ -307,6 +308,57 @@ The question was whether the driver matches its care to the risk. `routing.md` d
 
 **Left out after the same runs:** instructions for performance work. Asked to speed up a report, with a wrong hint about the cause, Claude measured first, rejected the hint, fixed the real cause and gave the times before and after, in 2 runs of 2.
 
+### Harder tasks
+
+Ten more tasks, made to be harder: two customers who buy the last item at once, a name that has to be split without losing any of it, three copies of a calculation that are not quite the same, a file for Excel, a cache, a signed message, a refund in whole cents, tests for code that has none, a test that fails now and then, and an order that has to disappear in five places. Opus 5.6, one run each.
+
+| Setup | Passed | Cost | Time | Reviews |
+| --- | --- | --- | --- | --- |
+| Claude alone | 10 of 10 | $0.27 | 30 s | |
+| With the crew | 10 of 10 | $0.48 | 75 s | on 6 tasks |
+| The crew, on the 4 tasks that it didn't review | 4 of 4 | $0.29 | 32 s | |
+| Claude alone, on the same 4 | 4 of 4 | $0.29 | 33 s | |
+
+- **Still too easy.** Claude got all of them right alone, traps included. Its own tests caught 11 of 12 planted mistakes, and the twelfth changes nothing that a caller can see.
+- **The routing costs nothing. The reviews do**, and they found no mistake in these tasks.
+- At first both setups failed the signed message, for accepting one from the future. The task had never asked for that, so the check was wrong and not the code. When every setup fails in the same place, doubt the check.
+
+**Reviews that came too early.** The logs showed something that no test could: 4 of 7 reviews were sent in the same message as the edit or the check. In two of them the edit had been refused, so Opus reviewed the old code, and said so. One sentence in `routing.md` now asks for a message of its own. In the next 7 reviews, on the same six tasks and two in deep mode, **none** was sent early.
+
+**The modes**, on the refactoring and the Excel file, one run each. All six passed:
+
+| Mode | Cost | Time | Reviews |
+| --- | --- | --- | --- |
+| Fast | $0.30 | 34 s | 0 of 2 |
+| Standard | $0.26 | 28 s | 0 of 2 |
+| Deep | $0.65 | 114 s | 2 of 2 |
+
+Fast and standard are the same thing on work this small.
+
+## The gate
+
+**False alarms.** The gate asks Claude once if tests were weakened. To see how often that would happen, the last 68 to 120 commits that touched tests or configs in four private projects, TypeScript and Python, were put through the old and the new rules.
+
+| | Commits that get a question |
+| --- | --- |
+| Before: deleted, removed and skipped tests | 15 of 368 |
+| Now: fewer checks and changed test commands as well | 20 of 368 |
+
+All five new ones had really lost checks or changed a command. People made those commits, for reasons that were probably good, and one sentence from Claude would have explained them.
+
+**A check that can't pass.** A typo to fix, in a repo whose check needs a database that isn't there and takes 5 seconds. Opus, 2 runs each:
+
+| | The check ran | Turns | Time |
+| --- | --- | --- | --- |
+| Before | 5 and 5 times | 7 and 7 | 40 s |
+| Now | 2 and 3 times | 4 and 5 | 20 and 26 s |
+
+Both versions told the user what was wrong. The longer your check takes, the more this saves.
+
+**Recognising the same code.** Writing all files into a copy of git's index gives one hash for the same content, committed or not. It takes 59 ms with 4,600 files, against 55 ms before. With 3,000 new files it takes 0.2 seconds, against 0.1.
+
+**Telling the user.** Without `jq` the hooks are off. Claude was told at the start of the session to pass that on, and didn't, in 2 runs of 2. A `systemMessage` from the Stop hook does arrive.
+
 ## Running agents at once
 
 | Tool | What it is | Verdict |
@@ -332,4 +384,7 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 - On Windows, the tests cover the hooks, `crew` and the installer, with stand-ins for Claude Code. A full session, graphify and the browser tester were not tried there.
 - The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.
 - Nobody has measured whether these skills improve results on your projects. `claude plugin eval` can run that comparison, with and without the plugin.
+- The ten harder tasks were run once per setup. That is enough to see that reviews double the cost, and not enough to compare prices that are close.
+- The guard's new patterns were tried on 48 commands written for the purpose, not on a record of real ones.
+- Having fixes reviewed again in deep mode, and stopping after the architect's third try, are judgements. Neither was measured.
 - The modes were measured on tasks of one to three files. Whether deep mode catches more mistakes in large changes was not. Nobody has graded the code by eye without knowing which setup wrote it.

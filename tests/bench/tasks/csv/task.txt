@@ -1,0 +1,1 @@
+Add exportCsv(orders) in src/export.js. Support opens the file in Excel. Columns: id, customer, total, with a header line. Each order is { id, customer, total }: total is in cents and should be shown in euros with two decimals, such as 12.50. customer is the name that people typed when they signed up.

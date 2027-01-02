@@ -1,0 +1,1 @@
+src/web.js, src/phone.js and src/invoice.js each have their own copy of the VAT calculation. Move it to one function in src/vat.js and use that in all three. No price may change.

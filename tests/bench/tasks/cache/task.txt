@@ -1,0 +1,1 @@
+A product page calls getPrice() in src/prices.js hundreds of times, and each call goes to the database. Cache the prices. src/pricedb.js stands in for the database, so leave it as it is.

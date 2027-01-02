@@ -8,7 +8,7 @@ input=$(cat)
 
 cat "$here/../routing.md"
 
-command -v jq >/dev/null || { echo "crew: jq is missing, so its hooks are off. Install jq." >&2; exit 0; }
+command -v jq >/dev/null || exit 0 # gate.sh tells the user
 # shellcheck source=lib.sh
 . "$here/lib.sh"
 cd "$(jq -r '.cwd // "."' <<<"$input")" 2>/dev/null || exit 0
@@ -22,10 +22,12 @@ fi
 check=$(git config --get crew.check)
 [ -n "$check" ] || exit 0
 printf '\nThis repo has a check: `%s`. Run it as `crew check`, which answers at once if this exact code has already passed. Use that in briefs too.\n' "$check"
+full=$(git config --get crew.full) &&
+  printf 'Before a pull request, and at the end of deep work, run the longer one too: `crew check --full` (`%s`).\n' "$full"
 
 dir=$(state_dir)
 mkdir -p "$dir"
-find "$dir" -type f -mtime +7 -delete 2>/dev/null
+find "$dir" -type f -mtime +7 ! -name log -delete 2>/dev/null
 passed="$dir/$(jq -r '.session_id' <<<"$input").passed"
 [ -f "$passed" ] || { fingerprint >"$passed"; git rev-parse -q --verify HEAD >"${passed%.passed}.base"; }
 exit 0

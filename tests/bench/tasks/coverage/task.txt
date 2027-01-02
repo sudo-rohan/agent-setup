@@ -1,0 +1,1 @@
+src/coupons.js has no tests. Write them in test/coupons.test.js. The code is right, so don't change it.

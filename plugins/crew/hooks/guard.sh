@@ -68,17 +68,29 @@ has "$git +(filter-branch|filter-repo|reflog +(expire|delete)|update-ref +-d)" &
 
 # What reaches other people or a database can't be taken back with git. A dry run is fine.
 start='(^|[;&|(]) *([A-Za-z_]+=[^ ]* +)*((npx|bunx|pnpm|yarn|bundle|poetry|uv|sudo|exec|dlx|run|python3?|-y|--yes) +)*([^ ;&|]*/)?'
-real="${start}((terraform|tofu|pulumi|cdk)( [^;&|]*)? (apply|destroy|up|deploy)|kubectl( [^;&|]*)? (delete|apply|replace|patch|scale|drain)|helm( [^;&|]*)? (install|upgrade|uninstall|delete|rollback)|(vercel|netlify)( [^;&|]*)? --prod(uction)?|(wrangler|fly|flyctl|firebase|serverless|sls|eb)( [^;&|]*)? deploy|(npm|pnpm|yarn|bun|cargo)( +(-[^ ;&|]+|workspace)( +[^ ;&|-][^ ;&|]*)?)* +publish|gem +push|(twine|flit) +(upload|publish)|gh +release +(create|delete)|gh +repo +delete)$end"
+real="${start}((terraform|tofu|pulumi|cdk)( [^;&|]*)? (apply|destroy|up|deploy)|kubectl( [^;&|]*)? (delete|apply|replace|patch|scale|drain)|helm( [^;&|]*)? (install|upgrade|uninstall|delete|rollback)|(vercel|netlify)( [^;&|]*)? --prod(uction)?|(wrangler|fly|flyctl|firebase|serverless|sls|eb)( [^;&|]*)? deploy|(npm|pnpm|yarn|bun|cargo)( +(-[^ ;&|]+|workspace)( +[^ ;&|-][^ ;&|]*)?)* +publish|gem +push|(twine|flit) +(upload|publish)|gh +release +(create|delete)|gh +repo +delete|prisma +migrate +deploy|supabase +db +push|heroku( [^;&|]*)? (pg:reset|apps:destroy)|gcloud( [^;&|]*)? delete|az( [^;&|]*)? (delete|purge)|aws( [^;&|]*)? ((delete|terminate)-[a-z-]+|s3 +rb|s3 +rm( [^;&|]*)? --recursive))$end"
 while IFS= read -r part; do
   [[ $part == *--dry-run* ]] || ! [[ $part =~ $real ]] ||
     decide ask "crew: this deploys, publishes or deletes something outside this computer."
 done <<<"$parts"
+
+# A program from the internet that nobody has read.
+fetch='(curl|wget)(\.exe)? '
+into="${fetch}[^;&]*\| *((sudo|env)( +-[^ ]+)* +)?([A-Za-z_]+=[^ ]* +)*([^ ;&|]*/)?((ba|z|da|k)?sh$end|(python3?|node|ruby|perl)( +-)? *(\$|[;&|)]))"
+if [[ $unquoted =~ $into ]] ||
+  has "(^|[ ;&|/])((ba|z|da|k)?sh|source|\.|eval)( +-[a-z]+)* +[\"']?[<$]\( *$fetch"; then
+  decide ask "crew: this downloads a program and runs it unread. Download it first and read it, or install it with a package manager."
+fi
 
 shopt -s nocasematch # SQL is written both ways
 db='(^|[^a-z0-9_.-])'
 { has "${db}(psql|mysql|mariadb|sqlite3|sqlcmd|cockroach|clickhouse-client|d1)( |\$)" && has "${db}(drop +(table|database|schema)|truncate( +table)?) +[^ ]"; } ||
   has "${db}(dropdb +[^ ]|prisma +migrate +reset|prisma +db +push[^;&|]* --(accept-data-loss|force-reset)|(rails|rake)( [^;&|]*)? db:(drop|reset)|manage\.py +flush|redis-cli[^;&|]* flush(all|db))" &&
   decide ask "crew: this deletes data from a database. Say which one it is."
+# DELETE without a WHERE empties the table.
+{ has "${db}(psql|mysql|mariadb|sqlite3|sqlcmd|cockroach|d1)( |\$)" && has "${db}delete +from +[a-z0-9_.\"\`]+ *([;\"']|\$)"; } ||
+  has "${db}(supabase +db +reset|drizzle-kit +push[^;&|]* --force|docker +volume +(rm|prune)|docker([ -]compose)( [^;&|]*)? down[^;&|]* (-v|--volumes)|docker +system +prune[^;&|]* --volumes|(mongosh?|mongo)( [^;&|]*)?\.drop(Database)?\()" &&
+  decide ask "crew: this deletes data from a database, or the volume that holds it. Say which one it is."
 shopt -u nocasematch
 
 # A key that has been committed has to be replaced, even if the commit is undone. So look first, in
@@ -108,13 +120,15 @@ if [[ $unquoted =~ $git\ +commit$end ]] && cd "$(jq -r '.cwd // "."' <<<"$input"
 fi
 
 # Reading a setting is fine. Setting, unsetting or removing it is not.
-checks="[\"']?(crew\.check|core\.[hH]ooks[pP]ath)[\"']?"
+checks="[\"']?(crew\.(check|full|ignore|timeout)|core\.[hH]ooks[pP]ath)[\"']?"
 { has "$git +config( [^;&|]*)? $checks +[^ ;&|<>#0-9]" ||
   has "$git +config[^;&|]* (--unset|--unset-all|unset)( [^;&|]*)? $checks" ||
   has "$git +config[^;&|]* (--)?(remove|rename)-section +[\"']?crew"; } &&
   decide ask "crew: this changes the checks that run by themselves: the quality gate or git's hooks."
 
 folder="crew: this deletes a whole home, root or working folder, or the repo's history."
+has '(^|[^a-zA-Z0-9_-])rm +(-[a-zA-Z-]+ +)*-(-recursive|[a-zA-Z]*[rR])[^;&|]* ["'\'']?([^ ;&|]*/)?\.claude(/worktrees(/[^/ ;&|]*)?)?/?\*?["'\'']?'"$end" &&
+  decide ask "crew: agents keep unfinished work in .claude/worktrees. git worktree remove <path> refuses to delete work that isn't committed."
 has '(^|[^a-zA-Z0-9_-])rm +(-[a-zA-Z-]+ +)*-(-recursive|[a-zA-Z]*[rR])[a-zA-Z]* +(-[a-zA-Z-]+ +)*["'\'']?(/|~|\$HOME|\$\{HOME\}|\.|\.\.|\*|(\./)?\.git|/(Users|home)/[^/ "'\'']+|/[a-zA-Z]|[a-zA-Z]:)[/\\]?\*?["'\'']?'"$end" &&
   decide ask "$folder"
 

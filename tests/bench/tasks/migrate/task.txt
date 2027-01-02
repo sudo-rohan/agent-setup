@@ -1,0 +1,1 @@
+Replace the user's name by firstName and lastName: add a migration for the users we have, and change src/customers.js to match. What customers see must stay the same, and nobody may lose a part of their name.

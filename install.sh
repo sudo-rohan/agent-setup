@@ -55,6 +55,8 @@ edit_settings() {
   local new
   [ -s "$settings" ] || { mkdir -p "$(dirname "$settings")"; echo '{}' >"$settings"; }
   new=$(jq --arg v "$not_for" "$1" <"$settings") || { echo "Could not read $settings, so it was not changed." >&2; return 0; }
+  [ "$new" != "$(jq . <"$settings")" ] || return 0 # nothing to change, so leave the user's own layout alone
+  cp "$settings" "$settings.before-crew" || { echo "Could not back up $settings, so it was not changed." >&2; return 0; }
   printf '%s\n' "$new" >"$settings"
 }
 
@@ -128,7 +130,10 @@ fi
 if claude plugin list --json | jq -e 'any(.[]; .id == "crew@agent-setup")' >/dev/null; then
   claude plugin update crew@agent-setup
 else
-  claude plugin install crew@agent-setup
+  claude plugin install crew@agent-setup || {
+    echo "The crew plugin could not be installed, so the rest was not set up. Run this again to retry." >&2
+    exit 1
+  }
 fi
 
 say "Installing Ponytail"
@@ -171,10 +176,11 @@ fi
 
 if [ -n "$graphify" ]; then
   # The package really is spelled with two y's. Only the command is needed:
-  # "graphify install" would also edit your CLAUDE.md.
+  # "graphify install" would also edit your CLAUDE.md. crew reads its answers, which 0.10 may word
+  # in another way.
   if command -v graphify >/dev/null; then echo "graphify is already installed."
-  elif command -v uv >/dev/null; then say "Installing graphify"; uv tool install 'graphifyy>=0.9.130'
-  elif command -v pipx >/dev/null; then say "Installing graphify"; pipx install 'graphifyy>=0.9.130'
+  elif command -v uv >/dev/null; then say "Installing graphify"; uv tool install 'graphifyy>=0.9.130,<0.10'
+  elif command -v pipx >/dev/null; then say "Installing graphify"; pipx install 'graphifyy>=0.9.130,<0.10'
   else echo "graphify needs uv. Install it from https://docs.astral.sh/uv, then run this again." >&2; fi
 fi
 

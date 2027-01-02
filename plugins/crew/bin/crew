@@ -11,6 +11,8 @@ crew: run several Claude Code agents at once, each in its own git worktree
                              (each line is "name: task"; # starts a comment)
   crew ls                    see and manage background agents
   crew check [--again]       run this repo's check, unless this exact code already passed it
+             [--full]        the longer one in crew.full, for before a pull request
+  crew stats                 how often the check ran here, failed, and was not needed
   crew graph <question>      ask about the shape of the whole codebase (needs graphify)
   crew team [claude args]    one session whose agents talk to each other (experimental)
   crew doctor                check this machine and repo
@@ -54,10 +56,12 @@ in_repo() {
   git rev-parse -q --verify HEAD >/dev/null || die "this repository has no commits yet, so it can't have worktrees"
 }
 
+short() { printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$//'; }
+
 # start <name> <task>
 start() {
   local name task=$2 args script
-  name=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]' | tr -cs 'a-z0-9' '-' | sed 's/^-*//; s/-*$//')
+  name=$(short "$1")
   [ -n "$name" ] || die "\"$1\" is not a usable name"
   [ -n "$task" ] || die "\"$name\" has no task"
 
@@ -83,6 +87,9 @@ start() {
     )
     return
   fi
+
+  [ ! -d "$root/.claude/worktrees/$name" ] ||
+    echo "$name has a worktree already, so this agent carries on in it. For a fresh start, use another name." >&2
 
   # cmux and tmux type a command into a shell. A small script avoids having to
   # quote the task for whichever shell that is.
@@ -115,38 +122,71 @@ fan() {
     tasks+=("${task#"${task%%[![:space:]]*}"}")
   done <"$file"
   [ "${#names[@]}" -gt 0 ] || die "$file has no tasks"
+  # Two agents with one name would share a worktree, and both would get the second task.
+  name=$(for i in "${names[@]}"; do short "$i"; echo; done | sort | uniq -d | head -n 1)
+  [ -z "$name" ] || die "$file has more than one task called $name. Give each a name of its own"
   [ "${#names[@]}" -le "$max" ] ||
     die "$file has ${#names[@]} tasks, and the limit is $max. Each one is a full session that uses your quota. Raise it with --max ${#names[@]}"
   for ((i = 0; i < ${#names[@]}; i++)); do start "${names[$i]}" "${tasks[$i]}"; done
   [ -n "$dry" ] || [ "$where" != bg ] || echo "See them with: crew ls"
 }
 
+# Is the gate worth its time here? Claude Code's /usage has the cost of models and agents.
+stats() {
+  in_repo
+  [ -s "$(log_file)" ] || die "nothing to show yet: the check hasn't run in this repo"
+  awk -F'\t' '
+    { n[$3]++; if (!first || $1 < first) first = $1; last = $1 }
+    $3 != "reused" { runs++; time += $4; if ($4 > most) most = $4; seen[$5] = seen[$5] " " $3 }
+    function share(x) { return runs ? int(100 * x / runs + 0.5) "%" : "0%" }
+    END {
+      mean = runs ? time / runs : 0
+      printf "Over %d days, in all worktrees of this repo\n", (last - first) / 86400 + 1
+      printf "  ran           %d times, %d s on average, %d s at most\n", runs, mean + 0.5, most
+      printf "  failed        %d (%s)\n", n["fail"], share(n["fail"])
+      printf "  never ended   %d\n", n["timeout"]
+      printf "  not needed    %d times, because the same code had passed: about %d min saved\n", n["reused"], n["reused"] * mean / 60 + 0.5
+      for (k in seen) if (seen[k] ~ /pass/ && seen[k] ~ /fail/) unsteady++
+      if (unsteady) printf "  unsteady      %d versions of the code both passed and failed: look for a flaky test\n", unsteady
+    }' "$(log_file)"
+}
+
+unsteady="It had the other result on this exact code before. So it is flaky, or something outside the code changed. Find out which before you rely on it."
+
 # Runs the check that the quality gate runs, and shares its memory of what passed.
 run_check() {
-  local cmd now key out code=0 memory
-  case "${1:-}" in '' | --again) ;; *) die "usage: crew check [--again]" ;; esac
+  local cmd='' now key out code=0 again='' full='' a
+  for a in "$@"; do
+    case "$a" in --again) again=1 ;; --full) full=all ;; *) die "usage: crew check [--full] [--again]" ;; esac
+  done
   in_repo
   cd "$root"
-  cmd=$(git config --get crew.check) ||
+  [ -z "$full" ] || cmd=$(git config --get crew.full) || full='' # without one, the usual check is the full one
+  [ -n "$cmd" ] || cmd=$(git config --get crew.check) ||
     die 'no check is set for this repo, so run its tests yourself. To set one: git config crew.check "npm test"'
-  memory="$(state_dir)/checked"
-  now=$(fingerprint)
-  key=$(pass_key "$now" "$cmd")
-  if [ -z "${1:-}" ] && [ "$(cat "$memory" 2>/dev/null)" = "$key" ]; then
+  now=$(fingerprint "$full")
+  key=$(result_key "$now" "$cmd")
+  if [ -z "$again" ] && has_passed "$key"; then
+    log_check check reused 0 "$key"
     echo "crew: passed already, and the code hasn't changed since: $cmd"
     echo "If something outside the code changed, such as .env, a variable or a database: crew check --again"
     return
   fi
-  rm -f "$memory"
+  forget_pass "$key" 2>/dev/null || true
+  SECONDS=0
   out=$(bash -c "$cmd" 2>&1 </dev/null) || code=$?
   [ -z "$out" ] || tail -n "$([ "$code" = 0 ] && echo 10 || echo 60)" <<<"$out"
   if [ "$code" -ne 0 ]; then
     echo "crew: FAILED with exit code $code: $cmd"
+    ! had_result pass "$key" || echo "$unsteady"
+    log_check check fail "$SECONDS" "$key"
     return "$code"
   fi
   echo "crew: passed: $cmd"
+  ! had_result fail "$key" || echo "$unsteady"
+  log_check check pass "$SECONDS" "$key"
   # If a file changed during the run, nobody knows which version passed.
-  if [ "$(fingerprint)" = "$now" ]; then remember_pass "$key"
+  if [ "$(fingerprint "$full")" = "$now" ]; then remember_pass "$key"
   else echo "Files changed while it ran, so the next check will run it again."; fi
 }
 
@@ -170,14 +210,17 @@ EOF
 
 # affected <file> [--depth <n>]: the files that import it, grouped by distance.
 affected() {
-  local file=$1 depth=2 d all='' now new total=0
+  local file=$1 depth=2 d all='' raw now new total=0
   shift
   case "${1:-}" in --depth) depth=${2:-2} ;; --depth=*) depth=${1#*=} ;; esac
   case "$depth" in '' | *[!0-9]*) die "--depth needs a number" ;; esac
   for ((d = 1; d <= depth; d++)); do
-    now=$(graphify affected "$file" --depth "$d" --relation imports --relation imports_from \
-      --relation re_exports --relation dynamic_import |
-      tr -d '\r' | sed -nE 's/^- .*\] (.+):L[0-9,L]+$/\1/p' | grep -vxF "$file" | sort -u || true)
+    raw=$(graphify affected "$file" --depth "$d" --relation imports --relation imports_from \
+      --relation re_exports --relation dynamic_import | tr -d '\r') || { echo "$raw" >&2; die "graphify could not answer that"; }
+    now=$(sed -nE 's/^- .*\] (.+):L[0-9,L]+$/\1/p' <<<"$raw")
+    # "0 files" has to mean that there are none, not that a new graphify words it differently.
+    [ -n "$now" ] || [[ $raw == *"No affected nodes"* ]] || die "this version of graphify answers in a way that crew can't read. Ask it yourself: graphify affected $file"
+    now=$(grep -vxF "$file" <<<"$now" | sort -u || true)
     new=$(comm -13 <(printf '%s\n' "$all") <(printf '%s\n' "$now") | sed '/^$/d')
     [ -n "$new" ] || break
     all=$now
@@ -210,7 +253,7 @@ graph() {
   lock="$dir.lock" # not local: the exit trap needs it
   mkdir -p "$dir"
   export GRAPHIFY_OUT="$dir"
-  now=$(fingerprint)
+  now=$(fingerprint all)
   if [ "$(cat "$dir/.fingerprint" 2>/dev/null)" != "$now" ]; then
     # Several agents may ask at once. One refreshes, and the others wait for it.
     # The lock is a file that names the process holding it. It is cleared only if
@@ -263,6 +306,8 @@ doctor() {
     echo "This repo"
     check=$(git config --get crew.check || true)
     if [ -n "$check" ]; then ok "quality gate: $check"; else opt "quality gate is off: run /crew:onboard in Claude"; fi
+    check=$(git config --get crew.full || true)
+    [ -z "$check" ] || ok "full check: $check"
     if git check-ignore -q .claude/worktrees/x; then ok ".claude/worktrees is ignored"; else opt "add .claude/worktrees/ to .gitignore"; fi
   fi
   return "$bad"
@@ -280,6 +325,7 @@ case "$cmd" in
   doctor) doctor; exit ;;
   graph) graph "$@"; exit ;;
   check) run_check "$@"; exit ;;
+  stats) stats; exit ;;
   help | -h | --help) usage; exit ;;
   run | fan) ;;
   *) usage >&2; die "unknown command: $cmd" ;;
