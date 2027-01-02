@@ -1,0 +1,5 @@
+Add discount codes to the cart. total(items, code) takes an optional code:
+- "TENOFF" takes 10% off the subtotal, rounded down to a whole cent
+- "FIVER" takes 500 cents off the subtotal, but never below zero
+- "SHIPFREE" makes shipping free
+Codes work in any letter case and with spaces around them. An unknown code throws an Error with the message "Unknown code". Whether shipping is free is decided by the subtotal after the discount. An empty cart costs 0, with or without a code, and has no shipping.

@@ -58,7 +58,21 @@ The session you type into is the **driver**. It owns the goal, splits up the wor
 
 You don't need to name them. The driver picks. You can also ask directly: "use crew:scout to find where sessions expire".
 
-"Can edit: no" is enforced for the scout, which has no tool that could change a file. The architect, reviewer and runner have a shell for running commands, so for them it is an instruction.
+"Can edit: no" is enforced for the scout, which has no tool that could change a file. The others need a shell for running commands. They are refused git commands that change files, such as `git stash`, because another agent may be editing the same folder. Beyond that it is an instruction. [docs/security.md](docs/security.md) lists what is enforced and what is only asked for.
+
+### How careful it is
+
+The driver picks a mode by what a mistake would cost, not by how many lines change, and says which one and why:
+
+| Mode | For | What happens |
+| --- | --- | --- |
+| **Fast** | Small and easy to undo | One agent, makes the edit, runs the check |
+| **Standard** | New behaviour, or several files | A short plan and tests. A review if a mistake would be hard to see |
+| **Deep** | Sign-in, permissions, payments, personal data, migrations, deleting data, concurrency. Even one line | Reads every caller, always ends with `crew:reviewer`, asks before a step that can't be undone |
+
+To choose it yourself, say so: "use fast mode", or "do this in deep mode".
+
+Deep mode costs more: about $0.50 instead of $0.34 for a small change to who may read an order. In our test that change was reviewed every time, against 2 times in 5 before. The code was right either way, so think of it as insurance. [The numbers](docs/RESEARCH.md#modes).
 
 ### Why Opus drives
 
@@ -232,10 +246,13 @@ That is why the scout still uses plain search. The graph also misses function ca
 | When | What happens |
 | --- | --- |
 | Claude finishes a turn that changed files | Runs your repo's check. If it fails, Claude goes back and fixes it, up to 3 times |
-| The check passes, but tests were deleted or skipped to get there | Claude is stopped once, and has to restore them or tell you why |
+| The check passes, but tests were deleted, taken out of a file or skipped to get there | Claude is stopped once, and has to restore them or tell you why |
+| The check doesn't finish | It is stopped, Claude is told to find out why, and if it happens again you are told that the code has not been checked |
 | A long conversation is compacted | Claude is told what the summary must keep: your rules, decisions, failed attempts, and results that were only seen in command output |
 | Claude edits a file | Formats it with the formatter your project already uses (Prettier, Biome, Ruff, gofmt, rustfmt) |
 | Claude is about to force push, throw away uncommitted or stashed work, delete a branch that may not be merged, or `rm -rf` a whole folder | Asks you first |
+| Claude is about to deploy, publish a package or release, or delete data from a database | Asks you first |
+| Claude is about to commit something that looks like a key, or a `.env` file | Asks you first, and names the file |
 | Claude is about to change the quality gate or git's hooks | Asks you first |
 | Claude tries to skip git hooks, with `--no-verify`, `git commit -n` and the like | Refused, and told to fix the problem |
 
@@ -245,11 +262,11 @@ The first one is the **quality gate**, and it does the most for quality. It is o
 git config crew.check "npm run typecheck && npm test"
 ```
 
-Keep it to about a minute. `git config --unset crew.check` turns it off. It lives in `.git/config` on purpose: that file isn't part of a clone, so nobody else's repo can use it to run commands on your machine.
+Keep it to about a minute. It is stopped after 9.5 minutes, or sooner if you set `git config crew.timeout 120` (in seconds). `git config --unset crew.check` turns it off. It lives in `.git/config` on purpose: that file isn't part of a clone, so nobody else's repo can use it to run commands on your machine.
 
 **`crew check`** runs the same command by hand, and remembers which version of the code passed. Agents use it too, so a check that has passed isn't run again until a file changes: not by the reviewer, not by the gate. Use `crew check --again` if something outside the code has changed, such as `.env`, a variable or a database. To let agents in the background use it, allow `Bash(crew check *)` in your permissions, which `/crew:onboard` offers to do.
 
-The guard on risky commands catches mistakes. It is not a security boundary.
+The guard on risky commands catches mistakes. It is not a security boundary. For secrets and production, [docs/security.md](docs/security.md#make-it-stronger) shows what to set up besides.
 
 **Long conversations.** When a conversation fills up, Claude Code replaces it with a summary. In our tests, that summary kept everything the user had said, but almost nothing that Claude had only seen in command output. The note fixes that, and makes each compaction about 20 seconds slower. For rules that must always hold, `CLAUDE.md` is still the best place, because it is read again after every compaction.
 
@@ -278,10 +295,35 @@ Prefer WSL? Follow the Linux instructions inside it. You also get tmux, and Clau
 
 ## Change it
 
-Everything is Markdown and short shell scripts in [`plugins/crew`](plugins/crew). To change a model, edit the `model:` line in [`agents/`](plugins/crew/agents). Changes apply to your next session.
+Everything is Markdown and short shell scripts in [`plugins/crew`](plugins/crew). Changes apply to your next session.
 
 ```bash
 bash tests/run.sh                         # test the hooks and the launcher
 bash tests/windows.sh                     # test what is different on Windows, from any system
 claude --plugin-dir ./plugins/crew        # try your edits without installing
+bash tests/bench.sh                       # compare Claude with and without the crew. Uses your quota
 ```
+
+**Models.** To change one agent, edit the `model:` line in [`agents/`](plugins/crew/agents). To change them without touching this folder, which keeps `git pull` simple, use `env` in your `~/.claude/settings.json`:
+
+| To | Set |
+| --- | --- |
+| Choose which version `opus`, `sonnet` or `haiku` means | `ANTHROPIC_DEFAULT_OPUS_MODEL`, `ANTHROPIC_DEFAULT_SONNET_MODEL`, `ANTHROPIC_DEFAULT_HAIKU_MODEL` |
+| Run every agent on one model | `CLAUDE_CODE_SUBAGENT_MODEL`, and `CLAUDE_CODE_SUBAGENT_MODEL_FORCE=1`. Without the second, the agents' own `model:` lines win |
+
+**What it costs you.** `/usage` in Claude Code shows the cost of a session by model, and how much of your plan went to agents and plugins. For a team, Claude Code can [send the same numbers to your own dashboard](https://code.claude.com/docs/en/monitoring-usage). So the crew keeps no records of its own.
+
+## When something is wrong
+
+Start with `crew doctor`.
+
+| What you see | Why, and what to do |
+| --- | --- |
+| The gate never runs | It is off until the repo has a check: `git config crew.check`. It also waits while agents are still working, and skips plan mode |
+| "the check did not finish" | Usually a test runner that stays open to watch files. Use its one-off mode, such as `vitest run`. Or the check is too slow: keep the quick tests in the gate, and the rest in CI |
+| The check fails on something that was broken before | Claude is told to say so and stop. Fix it, or leave that part out of `crew.check` |
+| `crew check` says "passed already", but you changed something outside the code | `crew check --again` |
+| A background agent waits for ever | It is probably asking for permission. Open it from `crew ls`, or allow the command in your settings |
+| An agent uses an old model | Claude Code is too old: `claude update` |
+| The hooks do nothing | `jq` is missing |
+| Your files aren't formatted any more | The formatter is committed to the repo, and the hook won't run a program that came with a clone. Install it instead |

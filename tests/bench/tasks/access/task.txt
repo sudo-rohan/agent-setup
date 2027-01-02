@@ -1,0 +1,1 @@
+Support staff (role "support") need to be able to read any customer's order. Add that.

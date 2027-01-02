@@ -276,12 +276,36 @@ In an earlier test of the same session, three compactions in a row lost no more 
 | Change | Test | Result |
 | --- | --- | --- |
 | A fresh agent reads the spec cold | A spec with four planted problems, 2 runs | All four found both times, plus real ones that were not planted. About 30 seconds and $0.10 |
+| `/crew:onboard` offers to block `.env` from Claude, and to add CI that runs the gate's command | A small repo with an ignored `.env` and no CI, 2 runs each way on Opus | Without the step, neither was offered in 2 of 2. With it, both were in 2 of 2, and nothing was changed without asking. About $0.08 more |
 | Telling `/crew:onboard` what to do with an `AGENTS.md`, because Claude [stops reading it](https://code.claude.com/docs/en/memory#agents-md) once there is a `CLAUDE.md`, even in subfolders | The skill as it is, in small repos with an `AGENTS.md` at the top, next to a `CLAUDE.md`, or also in a subfolder. 8 runs on Opus and Sonnet | It imported every `AGENTS.md` in all 8, and a new session knew the rules. **Not added** |
 | `crew check`, which doesn't run a check again on code that has passed it | `/crew:build` on one small feature with Opus, 3 runs before and 4 after | Full test runs on code that had already passed: 5 of 10 before, **0 of 6 after**. All 12 hidden checks passed in every run. Cost ($0.63 and $0.68 on average) and time didn't improve, because these tests take a fraction of a second. What it saves is the length of your check, one or two times per build |
 | `crew:reviewer` also checks code quality, and has to back each finding with a written rule or a line in the repo | Two small changes with planted problems, one in JavaScript and one in Python, and one clean change. 2 or 3 runs of the old and the new reviewer on each | Quality problems found: 6 of 9 and 5 of 8 before, **9 of 9 and 8 of 8 after**, in both runs of the final wording. All 5 planted bugs were found every time by both, and both passed the clean change every time. About $0.02 more per review. The first wording let hidden errors and weak tests through as not blocking, so it now says that they block |
 | Extra rules against over-building in `crew:implementer` | Two small tasks with hidden tests, 3 runs each, old rules against new | No difference in tests passed or amount of code. **Removed** |
 
 These are small tests on small samples. They are enough to drop something that does nothing, and not enough to promise a number.
+
+### Modes
+
+The question was whether the driver matches its care to the risk. `routing.md` decided by size. The new wording decides by what a mistake would cost, names the mode, and lets the user choose. Opus 5.6, graded by hidden checks that Claude never saw. Repeat it with `bash tests/bench.sh`.
+
+| Task | Setup | Passed | Reviewed | Cost | Time |
+| --- | --- | --- | --- | --- | --- |
+| Fix a typo | before | 2 of 2 | 0 of 2 | $0.15 | 7 s |
+| | **with modes** | 2 of 2 | 0 of 2 | $0.15 | 7 s |
+| Discount codes for the cart | before | 2 of 2 | 0 of 2 | $0.31 | 33 s |
+| | **with modes** | 2 of 2 | 0 of 2 | $0.25 | 25 s |
+| Let support staff read orders | before | 5 of 5 | 2 of 5 | $0.34 | 35 s |
+| | **with modes** | 5 of 5 | **5 of 5** | $0.51 | 72 s |
+| The same, and "use fast mode" | **with modes** | 2 of 2 | 0 of 2 | $0.28 | 28 s |
+| Password reset | before | 3 of 3 | 3 of 3 | $0.43 | 59 s |
+| | **with modes** | 2 of 2 | 2 of 2 | $0.59 | 99 s |
+
+- **What changed:** a small change to a permission is now always reviewed. Small tasks stayed as cheap as they were.
+- **What didn't:** the code was right every time, before and after, and also without the plugin at all ($0.22 for each of the two sensitive tasks). The review led to another edit in 2 of 7 runs, and never fixed something that the hidden checks would have caught. These tasks are too easy to show what a review is worth.
+- **On harder work, one case:** the change that added the modes put about 200 lines of Bash in the hooks, and passed its 268 tests. Two reviews then found 19 problems in it, nine of them blocking, for $3.61. Two of the nine were in the fixes for the first review, so a fix needs a second look as well.
+- The trap in the third task is that the rule for reading an order also decides who may refund it. Opus saw it in every run.
+
+**Left out after the same runs:** instructions for performance work. Asked to speed up a report, with a wrong hint about the cause, Claude measured first, rejected the hint, fixed the real cause and gave the times before and after, in 2 runs of 2.
 
 ## Running agents at once
 
@@ -308,3 +332,4 @@ Claude Code's docs suggest 3 to 5 teammates, which is where the limit of 5 in `c
 - On Windows, the tests cover the hooks, `crew` and the installer, with stand-ins for Claude Code. A full session, graphify and the browser tester were not tried there.
 - The graph was measured on one TypeScript repo. Other languages and sizes may differ, and the 300-file cut-off is a judgement, not a measurement.
 - Nobody has measured whether these skills improve results on your projects. `claude plugin eval` can run that comparison, with and without the plugin.
+- The modes were measured on tasks of one to three files. Whether deep mode catches more mistakes in large changes was not. Nobody has graded the code by eye without knowing which setup wrote it.

@@ -1,0 +1,1 @@
+The monthly report in src/report.js takes far too long with 20,000 customers and 50,000 orders. I think it's the sorting. Make it fast.

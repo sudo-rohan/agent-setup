@@ -4,6 +4,7 @@
 #
 #   Turn on:   git config crew.check "npm test"
 #   Turn off:  git config --unset crew.check     (or set CREW_GATE=off)
+#   Allow it less time:  git config crew.timeout 120     (in seconds, at most 570)
 #
 # The command lives in .git/config, which a clone never carries, so opening
 # someone else's repo cannot make this run anything.
@@ -32,8 +33,21 @@ passed="$dir/$id.passed" tries="$dir/$id.tries"
 now=$(fingerprint)
 [ "$(cat "$passed" 2>/dev/null)" = "$now" ] && exit 0
 
-# No need to run it if "crew check" has just passed on the same code.
-if [ "$(cat "$dir/checked" 2>/dev/null)" = "$(pass_key "$now" "$check")" ] || out=$(bash -c "$check" 2>&1); then
+# Claude Code cancels a hook after the 600 seconds in hooks.json and then lets Claude stop, as if
+# all were well. So stop the check before that, and say so.
+limit=$(git config --get crew.timeout)
+case "$limit" in '' | *[!0-9]*) limit=570 ;; esac
+limit=$((10#$limit)) # or 090 would be read as octal
+[ "$limit" -le 570 ] || limit=570
+out="$dir/$id.out"
+: >"$out"
+
+# No need to run it if "crew check" has just passed on the same code. Starts as failed, so that an
+# error in this script can't look like a pass.
+code=1
+if [ "$(cat "$dir/checked" 2>/dev/null)" = "$(pass_key "$now" "$check")" ]; then code=0
+else run_limited "$limit" "$check" "$out"; code=$?; fi
+if [ "$code" = 0 ]; then
   # A green check proves nothing if tests were switched off to get it. Say so once.
   base=$(cat "$dir/$id.base" 2>/dev/null || git rev-parse -q --verify HEAD)
   weak=$([ -z "$base" ] || weakened_tests "$base")
@@ -56,17 +70,25 @@ fi
 # Three failures in a row on one request: let Claude stop and tell the user.
 [ "$(get '.stop_hook_active // false')" = true ] || rm -f "$tries"
 n=$(($(cat "$tries" 2>/dev/null || echo 0) + 1))
+[ "$code" != 124 ] || [ "$n" = 1 ] || n=4 # waiting for it a third time would take too long
 echo "$n" >"$tries"
 if [ "$n" -gt 3 ]; then
   rm -f "$tries"
-  jq -n --arg c "$check" '{systemMessage: ("crew: the check still fails after 3 attempts: " + $c)}'
+  why="still fails after 3 attempts"
+  [ "$code" != 124 ] || why="did not finish within $limit seconds, so this code has not been checked"
+  jq -n --arg c "$check" --arg w "$why" '{systemMessage: ("crew: the check " + $w + ": " + $c)}'
   exit 0
 fi
 
 {
-  echo "crew: the check failed (attempt $n of 3): $check"
-  echo "Fix the cause, without weakening the check. If it was already broken or needs the user, say so plainly and stop."
+  if [ "$code" = 124 ]; then
+    echo "crew: the check did not finish within $limit seconds, so it was stopped, and this code has not been checked: $check"
+    echo "Find out why: a loop that never ends, a test that waits for something, or a test runner that stays open to watch files. If the check is just slow, tell the user."
+  else
+    echo "crew: the check failed (attempt $n of 3): $check"
+    echo "Fix the cause, without weakening the check. If it was already broken or needs the user, say so plainly and stop."
+  fi
   echo
-  tail -n 60 <<<"$out"
+  tail -n 60 "$out"
 } >&2
 exit 2

@@ -30,10 +30,12 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
 
 4. **Let tools enforce the style.** A rule that a linter checks beats one written in prose. If the repo has no linter or type check, offer to add the usual one for its language and include it in the gate. For TypeScript, `@cloudflare/oxlint-config` is a good strict default. Fix existing violations only if the user asks.
 
-5. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
+5. **Keep secrets and CI in order.** If there are files with secrets, such as `.env`, offer to add `Read(./.env)` and the like to `permissions.deny` in `.claude/settings.json`. See that CI runs the same command as the gate. If there is no CI, offer a workflow that does. Do either only if the user agrees.
 
-6. **Let the customer tester work.** If this is a web app, offer to add `Bash(playwright-cli *)` to `permissions.allow` in `.claude/settings.json`. Explain that it lets `crew:tester` use a browser without asking each time. Add it only if the user agrees. If `playwright-cli` is missing, `~/.agent-setup/install.sh --browser` adds it (`install.ps1` on Windows).
+6. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.
 
-7. **Check the code graph.** If the repo has more than about 300 files, run `crew graph hubs`. If graphify is missing, tell the user that `~/.agent-setup/install.sh --graphify` adds it, and what it is for: how far a change reaches, and circular imports.
+7. **Let the customer tester work.** If this is a web app, offer to add `Bash(playwright-cli *)` to `permissions.allow` in `.claude/settings.json`. Explain that it lets `crew:tester` use a browser without asking each time. Add it only if the user agrees. If `playwright-cli` is missing, `~/.agent-setup/install.sh --browser` adds it (`install.ps1` on Windows).
+
+8. **Check the code graph.** If the repo has more than about 300 files, run `crew graph hubs`. If graphify is missing, tell the user that `~/.agent-setup/install.sh --graphify` adds it, and what it is for: how far a change reaches, and circular imports.
 
 Finish by telling the user which commands work, what the gate runs, and anything that is broken.
