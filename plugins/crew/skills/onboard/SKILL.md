@@ -26,6 +26,8 @@ Agents do poor work in a repo when they don't know how to check themselves. Fix 
 
    This is stored in `.git/config`, so it stays on this machine and applies to every worktree. `git config --unset crew.check` turns it off. On Windows, the gate runs it in Git Bash, so see it pass there and not only in PowerShell.
 
+   Agents run the same check with `crew check`. Offer to add `Bash(crew check *)` to `permissions.allow` in `.claude/settings.json`, so that those in the background don't get stuck on a permission question. Add it only if the user agrees.
+
 4. **Let tools enforce the style.** A rule that a linter checks beats one written in prose. If the repo has no linter or type check, offer to add the usual one for its language and include it in the gate. For TypeScript, `@cloudflare/oxlint-config` is a good strict default. Fix existing violations only if the user asks.
 
 5. **Get ready for parallel work.** Add `.claude/worktrees/` to `.gitignore`. If the app needs ignored files to run, such as `.env`, list them in `.worktreeinclude` so that each new worktree gets a copy. Don't list `node_modules` or build output.

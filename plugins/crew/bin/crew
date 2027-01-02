@@ -10,6 +10,7 @@ crew: run several Claude Code agents at once, each in its own git worktree
   crew fan <file>            start one agent per line of a file
                              (each line is "name: task"; # starts a comment)
   crew ls                    see and manage background agents
+  crew check [--again]       run this repo's check, unless this exact code already passed it
   crew graph <question>      ask about the shape of the whole codebase (needs graphify)
   crew team [claude args]    one session whose agents talk to each other (experimental)
   crew doctor                check this machine and repo
@@ -118,6 +119,35 @@ fan() {
     die "$file has ${#names[@]} tasks, and the limit is $max. Each one is a full session that uses your quota. Raise it with --max ${#names[@]}"
   for ((i = 0; i < ${#names[@]}; i++)); do start "${names[$i]}" "${tasks[$i]}"; done
   [ -n "$dry" ] || [ "$where" != bg ] || echo "See them with: crew ls"
+}
+
+# Runs the check that the quality gate runs, and shares its memory of what passed.
+run_check() {
+  local cmd now key out code=0 memory
+  case "${1:-}" in '' | --again) ;; *) die "usage: crew check [--again]" ;; esac
+  in_repo
+  cd "$root"
+  cmd=$(git config --get crew.check) ||
+    die 'no check is set for this repo, so run its tests yourself. To set one: git config crew.check "npm test"'
+  memory="$(state_dir)/checked"
+  now=$(fingerprint)
+  key=$(pass_key "$now" "$cmd")
+  if [ -z "${1:-}" ] && [ "$(cat "$memory" 2>/dev/null)" = "$key" ]; then
+    echo "crew: passed already, and the code hasn't changed since: $cmd"
+    echo "If something outside the code changed, such as .env, a variable or a database: crew check --again"
+    return
+  fi
+  rm -f "$memory"
+  out=$(bash -c "$cmd" 2>&1 </dev/null) || code=$?
+  [ -z "$out" ] || tail -n "$([ "$code" = 0 ] && echo 10 || echo 60)" <<<"$out"
+  if [ "$code" -ne 0 ]; then
+    echo "crew: FAILED with exit code $code: $cmd"
+    return "$code"
+  fi
+  echo "crew: passed: $cmd"
+  # If a file changed during the run, nobody knows which version passed.
+  if [ "$(fingerprint)" = "$now" ]; then remember_pass "$key"
+  else echo "Files changed while it ran, so the next check will run it again."; fi
 }
 
 graph_usage() {
@@ -249,6 +279,7 @@ case "$cmd" in
     CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS=1 exec claude "$@" ;;
   doctor) doctor; exit ;;
   graph) graph "$@"; exit ;;
+  check) run_check "$@"; exit ;;
   help | -h | --help) usage; exit ;;
   run | fan) ;;
   *) usage >&2; die "unknown command: $cmd" ;;

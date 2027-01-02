@@ -277,6 +277,7 @@ In an earlier test of the same session, three compactions in a row lost no more 
 | --- | --- | --- |
 | A fresh agent reads the spec cold | A spec with four planted problems, 2 runs | All four found both times, plus real ones that were not planted. About 30 seconds and $0.10 |
 | Telling `/crew:onboard` what to do with an `AGENTS.md`, because Claude [stops reading it](https://code.claude.com/docs/en/memory#agents-md) once there is a `CLAUDE.md`, even in subfolders | The skill as it is, in small repos with an `AGENTS.md` at the top, next to a `CLAUDE.md`, or also in a subfolder. 8 runs on Opus and Sonnet | It imported every `AGENTS.md` in all 8, and a new session knew the rules. **Not added** |
+| `crew check`, which doesn't run a check again on code that has passed it | `/crew:build` on one small feature with Opus, 3 runs before and 4 after | Full test runs on code that had already passed: 5 of 10 before, **0 of 6 after**. All 12 hidden checks passed in every run. Cost ($0.63 and $0.68 on average) and time didn't improve, because these tests take a fraction of a second. What it saves is the length of your check, one or two times per build |
 | Extra rules against over-building in `crew:implementer` | Two small tasks with hidden tests, 3 runs each, old rules against new | No difference in tests passed or amount of code. **Removed** |
 
 These are small tests on small samples. They are enough to drop something that does nothing, and not enough to promise a number.

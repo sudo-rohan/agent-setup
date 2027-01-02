@@ -29,9 +29,11 @@ mkdir -p "$dir"
 id=$(get '.session_id')
 passed="$dir/$id.passed" tries="$dir/$id.tries"
 
-[ "$(cat "$passed" 2>/dev/null)" = "$(fingerprint)" ] && exit 0
+now=$(fingerprint)
+[ "$(cat "$passed" 2>/dev/null)" = "$now" ] && exit 0
 
-if out=$(bash -c "$check" 2>&1); then
+# No need to run it if "crew check" has just passed on the same code.
+if [ "$(cat "$dir/checked" 2>/dev/null)" = "$(pass_key "$now" "$check")" ] || out=$(bash -c "$check" 2>&1); then
   # A green check proves nothing if tests were switched off to get it. Say so once.
   base=$(cat "$dir/$id.base" 2>/dev/null || git rev-parse -q --verify HEAD)
   weak=$([ -z "$base" ] || weakened_tests "$base")
@@ -44,7 +46,9 @@ if out=$(bash -c "$check" 2>&1); then
     } >&2
     exit 2
   fi
-  fingerprint >"$passed"
+  after=$(fingerprint)
+  echo "$after" >"$passed"
+  [ "$after" != "$now" ] || remember_pass "$(pass_key "$now" "$check")"
   rm -f "$tries"
   exit 0
 fi
