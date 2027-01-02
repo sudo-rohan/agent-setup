@@ -1,0 +1,1 @@
+Add splitRefund(amount, prices) in src/refunds.js. It divides a refund over the items of an order, in proportion to their prices, and returns an array of whole cents, one for each item. The parts must add up to the amount. Accounting rejects a refund where any part is negative or more than the item's price. amount is never more than the prices together.

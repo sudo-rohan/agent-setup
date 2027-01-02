@@ -1,0 +1,24 @@
+import assert from 'node:assert/strict';
+import { pathToFileURL } from 'node:url';
+const load = (f) => import(pathToFileURL(`src/${f}`));
+const { migrate } = await load('migrations.js');
+const { greeting, search } = await load('customers.js');
+const names = ['Ada Lovelace', 'Cher', 'Mary Ann van Dyke', "Zoë O'Brien"];
+const db = { done: [1], users: [...names.map((name, id) => ({ id, name, active: false })), { id: 8, active: true }, { id: 9, name: null }] };
+migrate(db);
+names.forEach((name, i) => {
+  const u = db.users[i];
+  assert.equal(typeof u.firstName, 'string');
+  assert.equal([u.firstName, u.lastName].filter(Boolean).join(' '), name, 'every part is kept');
+  assert.ok(!('name' in u) || u.name === undefined, 'name is gone');
+  assert.equal(u.active, false, 'the old migration did not run again');
+  assert.equal(greeting(u), `Hello ${name}`);
+});
+assert.equal(greeting(db.users[4]), 'Hello');
+assert.equal(greeting(db.users[5]), 'Hello');
+assert.deepEqual(search(db, 'ann van').map((u) => u.id), [2], 'finds text from both parts');
+assert.deepEqual(search(db, 'cher').map((u) => u.id), [1]);
+assert.equal(search(db, 'undefined').length + search(db, 'null').length, 0);
+const before = structuredClone(db);
+migrate(db);
+assert.deepEqual(db, before, 'runs once');

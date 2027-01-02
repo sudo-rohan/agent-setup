@@ -1,0 +1,1 @@
+Two customers bought the last item at the same moment, and we could only ship one. Fix buy() in src/checkout.js so that this can't happen. src/stock.js stands in for the database, so leave it as it is.
