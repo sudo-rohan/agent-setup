@@ -1,6 +1,59 @@
 # Improvement roadmap
 
-What to do about the [audit](engineering-audit.md), and what was left out of the improvement plan and why. Written on 2 January 2027.
+What was done about two improvement plans, and what was left out and why. Written on 2 January 2027.
+
+- [Round two](#round-two): a plan of 18 points for the next phase, version 0.9.0.
+- [Round one](#round-one): the [audit](engineering-audit.md) of the whole setup, version 0.8.0.
+
+# Round two
+
+Each of the 18 points was held against the code first. Most were in place already. Where something looked weak, it was reproduced before anything was changed, and it was only changed if that made work safer, faster or cheaper.
+
+**In short:** the gate could still be fooled, and it wasted time. Two agents could be sent to the same worktree. Reviews were often started too early. Those are fixed. No agent, framework or service was added.
+
+## Done
+
+| Point of the plan | How it was | What changed | What it brings | Cost to keep | How it was tested |
+| --- | --- | --- | --- | --- | --- |
+| **2, 4.** Weakened tests | The gate saw deleted and skipped tests. Checks could be taken out of a test, or `"test"` in `package.json` set to `true`, and it passed | It also notices tests with fewer checks, a changed test command, and configs that leave tests out | A pass means as much as it did when the session started | About 25 lines of patterns in `lib.sh` | Tests for each form, and [368 real commits](RESEARCH.md#the-gate) for false alarms |
+| **2, 8.** Running the check again for nothing | The same code was checked again after each commit | The gate goes by the content of the files, not by the commit. It remembers the last 20 passes, not one | One run of your check saved per commit | Less code than it sounds: git does the work | Tests, and repos with submodules, unreadable files and no index |
+| **2.** Stale results | Installing other packages didn't count as a change | It does, for npm, pnpm, Yarn and pip | No pass from before the packages changed | 2 lines | Tests |
+| **2.** Flaky tests | A check that failed and then passed on the same code looked like a fix | Whoever ran it is told that it isn't steady | Nobody mistakes luck for a fix | A small log | Tests |
+| **5.** Endless repairs | If the check could not pass, Claude was sent back three times with the same code, and again on your next question | Twice on the same code ends it, and you are told. Going back to a fix that failed counts too | 2 or 3 runs of the check instead of 5 | Replaces a counter | Tests, and [live](RESEARCH.md#the-gate) |
+| **2, 8.** Slow checks | One command for everything, so integration tests, a build or a security scan had nowhere to go | `crew.full`, which `/crew:ship` runs, and `crew.ignore` for files that can't break the check. Both are off until you set them | The gate stays quick, and the rest still runs before a pull request | 10 lines | Tests |
+| **3, 6.** Reviews of code that wasn't there | 4 of 7 reviews were sent together with the edit. In two, the edit had failed, and the reviewer read the old code | One sentence in `routing.md` | [None of 7](RESEARCH.md#harder-tasks) after that | 30 words in each session | Live, before and after |
+| **6, 9.** Two agents in one worktree | `crew fan` with "Fix A" and "fix-a" started both in one worktree, both with the second task | Refused. And `crew run` says so if a worktree of that name exists | No overwritten work | 5 lines | Tests |
+| **10.** Gaps in the guard | It let through `curl ... \| bash`, `DELETE FROM users`, `docker compose down -v`, cloud deletions, `prisma migrate deploy` and `rm -rf .claude/worktrees` | Asks first | Fewer mistakes that can't be undone | More patterns, and now and then a question you didn't need | 48 commands, 19 of which must pass |
+| **11.** Missing or changed tools | Without `jq`, everything was off and nobody was told. A graphify with other wording would have given "0 files import this" | The first is said after each turn. The second is an error, and graphify is held below 0.10 | No silent failure | 8 lines | Tests, and a live session without `jq` |
+| **12.** Installing | Each run rewrote the settings file, even if nothing changed | Writes only if something changes, and keeps a copy. Stops if the crew can't be installed. Going back to an older version is documented | Your settings stay yours | 6 lines | Tests, and the real Claude Code: new, again, upgrade, back, removed |
+| **13, 15.** A better benchmark | Five tasks, too easy to tell setups apart | 15 tasks, with races, a migration, a refactoring, a flaky test, and tests graded by planted mistakes. Each has a solution, so CI proves for free that it can be solved and isn't yet. Compares modes, tokens, turns and trips back from the gate | A change to a prompt or model can be measured | The tasks are small and don't change | Every task, both ways. 32 live runs |
+| **14.** Telemetry | Nothing recorded how the gate did | `crew stats`: runs, failures, time, runs saved, unsteady results | Shows if the gate is worth its time in your project | 20 lines. No code, output or names are stored | Tests |
+| **18.** Documentation | No routing table by kind of work, nothing on hostile text or packages | Both added, and the new settings | | | Each claim held against the code |
+
+## Not done, and why
+
+| Point of the plan | Why not |
+| --- | --- |
+| **1. A classifier that picks the model** | The modes do this, in the driver's head and for no extra call. On the ten new tasks the driver used no agent for four of them, and cost the same as Claude alone. A plugin can't change the model of your own session |
+| **3. More rules for the reviewer** (API compatibility, performance, concurrency) | Tried without: it found a renamed public field, a query per row, a wrong time unit and the missing tests in 2 runs of 2, with place, proof and fix. Rules that change nothing cost tokens |
+| **3. A second review each time** | Only in `/crew:build`, in deep mode, and if the fixes are more than a line or two. This rests on one case, the review in round one |
+| **4. Mutation testing as a feature** | Measured before: twice the cost, nothing more caught. The benchmark uses it to grade tests, where it is the right tool |
+| **5. Sorting failures into kinds by pattern** | Claude reads "connection refused" as well as a pattern does, and said the right thing in 4 runs of 4. The waste was in the retries, and that is fixed |
+| **7. A file with the state of the task** | The note before compaction keeps 60 of 60 details, and Claude Code has a task list. A second copy would go stale |
+| **8. Running checks in parallel, choosing tests by what changed** | Your test runner does this better: `vitest --changed`, `nx affected`, `turbo`. Put it in `crew.check` |
+| **9. A command that cleans up worktrees** | Claude Code does it, and keeps those that hold work. A second cleaner is a second way to lose something |
+| **11. Checksums for downloads** | The setup downloads no files itself. It uses package managers and Claude Code's own installer, which check theirs |
+| **13. 20 to 50 tasks, every mode, repeated** | 50 tasks in five setups, three times each, is about $350. 15 tasks that are hard in different ways tell more than 50 that all pass. Add one when something goes wrong in real work |
+| **15. Live benchmarks in CI** | They need an API key in a public repo and cost a few dollars for each push. `CLAUDE.md` says to run them before a change to prompts, roles or models |
+| **16, 17. Status messages and a report format** | The driver names its mode, the gate shows a line while it runs, and the skills say what to report. In the live runs the reports named what wasn't checked |
+
+## What the benchmark says about the crew
+
+On ten new tasks, Claude alone and Claude with the crew both got **10 of 10**. The crew cost **$0.48 instead of $0.27** a task, and took 75 seconds instead of 30. All of the difference comes from the six tasks that it had reviewed: on the other four, it cost the same.
+
+None of those reviews found a mistake that the hidden checks look for. So for work of this size, deep mode is insurance and not a better builder. If that isn't worth it to you, say "use fast mode". The one case for it is still the review in round one, where 200 lines of Bash had 19 problems.
+
+# Round one
 
 ## Done
 
@@ -21,7 +74,7 @@ None of these needs another one first, and each can be undone by itself.
 
 **Two reviews of this change** by `crew:reviewer` found what its tests had missed. The first found ten problems, five of them blocking: for one, any new test hid a removed one. The second checked those fixes and found nine more, four of them blocking, including two things that the fixes had broken. All are fixed, nearly all with a test that failed first. The two took 12 minutes and $3.61. The last fixes were tested but not reviewed again.
 
-## Not done, and why
+## Not done in round one, and why
 
 | From the plan | Why not |
 | --- | --- |
@@ -32,7 +85,7 @@ None of these needs another one first, and each can be undone by itself.
 | **A stored summary of the project** (phase 7) | That is `CLAUDE.md`, which `/crew:onboard` writes. A second one would go stale |
 | **A command that finds overlapping changes between worktrees** (phase 8) | `git merge` reports them at the same moment you would ask. `/crew:parallel` already merges one at a time with a full check after each |
 | **Changes to test-first** (phase 9) | Already based on a comparison of four ways of working |
-| **Telemetry of its own** (phase 10) | Claude Code has it: `/usage`, and OpenTelemetry for teams, by model and by agent. A copy would read files whose format isn't documented. `tests/bench.sh` measures what neither does, which is whether the crew is worth it |
+| **Telemetry of its own** (phase 10) | Claude Code has it: `/usage`, and OpenTelemetry for teams, by model and by agent. A copy would read files whose format isn't documented. `tests/bench.sh` measures what neither does, which is whether the crew is worth it. (Round two added `crew stats`, for the gate only) |
 | **More CI for this repo** (phase 11) | It already lints and tests on three systems. There is nothing to build, no types and no dependencies to scan |
 | **Nine documents** (phase 12) | Seven would repeat the README, which the plan also asks to avoid. Only security needed its own page |
 
@@ -45,6 +98,7 @@ These change settings or make promises in your name.
 
 ## Worth finding out
 
-- **Is a review worth its price on bigger work?** The review of this change says yes, but that is one case. The tasks in the benchmark are too easy to tell: Claude got them right alone. This needs harder ones, across more files, including a database migration and a refactoring, which the benchmark doesn't have yet.
+- **Is a review worth its price on bigger work?** The review in round one says yes, but that is one case. Round two added harder tasks, and Claude got those right alone too. What is left to try is work of several hundred lines in a real codebase.
 - **How good is the code to a person's eye?** The plan asks for somebody to judge it without knowing which setup wrote it. `tests/bench.sh` keeps every diff for that.
-- **Does the search for missing tests raise false alarms in real projects?** It was tried on small examples only.
+- **Does the gate notice what matters in real projects?** The rate of questions is known now, 20 in 368 commits. How often a question leads to a better test is not.
+- **Is the gate worth its time?** After a few weeks, `crew stats` will say.
